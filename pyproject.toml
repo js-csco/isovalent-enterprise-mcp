@@ -7,10 +7,13 @@ requires-python = ">=3.11"
 dependencies = [
     "fastmcp>=4.2,<5",
     "kubernetes>=31",
+    # Must be >= the versions the stubs in hubble/_proto were generated with.
+    "grpcio>=1.85.4",
+    "protobuf>=7.35.1,<8",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "grpcio-tools>=1.85.4"]
 
 [project.scripts]
 isovalent-mcp = "isovalent_mcp.server:main"

@@ -32,12 +32,26 @@ spec:
             - name: ENABLE_WRITE_TOOLS
               value: "false"
             # Comma-separated namespaces hidden from get_inventory by default.
+            # Flow sources (in-cluster Services). If check_flow_sources reports a TLS
+            # mismatch, flip the matching *_TLS value.
+            - name: TIMESCAPE_ADDR
+              value: "hubble-timescape.kube-system.svc.cluster.local:443"
+            - name: TIMESCAPE_TLS
+              value: "false"
+            - name: HUBBLE_RELAY_ADDR
+              value: "hubble-relay.kube-system.svc.cluster.local:80"
+            - name: HUBBLE_RELAY_TLS
+              value: "false"
             - name: SYSTEM_NAMESPACES
               value: "kube-system,kube-public,kube-node-lease,local-path-storage,portainer,tetragon,hubble-timescape,mcp"
           readinessProbe:
             httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 3
+            periodSeconds: 10
           livenessProbe:
             httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 20
           resources:
             requests: { cpu: 50m, memory: 128Mi }
             limits: { memory: 512Mi }
@@ -53,7 +67,7 @@ spec:
         - name: tmp
           emptyDir: {}
 ---
-# NodePort so Cursor on your laptop can reach http://<node-ip>:30800/mcp
+# NodePort so Cursor on your laptop can reach http://<node-ip>:30810/mcp
 apiVersion: v1
 kind: Service
 metadata:
@@ -67,4 +81,4 @@ spec:
     - name: http
       port: 8000
       targetPort: http
-      nodePort: 30800
+      nodePort: 30810

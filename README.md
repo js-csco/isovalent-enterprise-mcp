@@ -10,8 +10,8 @@ and later control, an Isovalent Enterprise cluster: Cilium, Hubble, Tetragon and
 ```
 Cursor / Claude ──MCP (streamable HTTP)──► isovalent-mcp (pod in namespace "mcp")
                                               ├─► Kubernetes API   inventory, Cilium & Tetragon policies   [phase 1 ✅]
-                                              ├─► Hubble Relay     live flows                              [phase 2]
-                                              └─► Timescape        historical flows                        [phase 2]
+                                              ├─► Hubble Relay     live flows (gRPC Observer API)           [phase 2 ✅]
+                                              └─► Timescape        historical flows (gRPC Observer API)     [phase 2 ✅]
 
 Hubble flows + Tetragon events ──export──► Splunk Enterprise   correlation, thresholds, NDR detections
 Cursor ──MCP──► Splunk MCP server          query findings & detections (separate server, composed in the client)
@@ -33,6 +33,15 @@ Design rules:
 | `get_platform_status` | read | Cilium / Hubble / Tetragon / Timescape components, readiness, versions, enterprise images |
 | `get_inventory` | read | Workloads, pod labels, ports, Services and policy coverage per namespace |
 | `list_policies` | read | CiliumNetworkPolicy, CiliumClusterwideNetworkPolicy, NetworkPolicy, TracingPolicy(Namespaced) |
+| `get_communication_summary` | read | Who talks to whom: flows aggregated per workload pair, protocol, port and verdict; drops, external destinations, DNS names |
+| `check_flow_sources` | read | Connectivity / TLS diagnosis for Timescape and Hubble Relay |
+
+### How flows are counted
+
+Reply flows are skipped, and a connection seen both as EGRESS (at the source pod) and INGRESS
+(at the destination pod) is counted once. `flows` are Hubble flow events, a relative measure of how
+chatty an edge is, not connections or bytes. Pods are named `namespace/workload`, external peers
+`world:<dns name or ip>`.
 
 ## Run locally
 
@@ -50,7 +59,7 @@ MCP_TRANSPORT=http isovalent-mcp           # http://localhost:8000/mcp
 npx @modelcontextprotocol/inspector
 ```
 
-Choose transport **Streamable HTTP** and URL `http://<node-ip>:30800/mcp` (or `http://localhost:8000/mcp`).
+Choose transport **Streamable HTTP** and URL `http://<node-ip>:30810/mcp` (or `http://localhost:8000/mcp`).
 
 ## Deploy to the lab cluster
 
@@ -75,7 +84,7 @@ make it public or create a `ghcr` docker-registry secret in `mcp` and uncomment 
 ```json
 {
   "mcpServers": {
-    "isovalent": { "url": "http://<node-ip>:30800/mcp" }
+    "isovalent": { "url": "http://<node-ip>:30810/mcp" }
   }
 }
 ```
@@ -89,12 +98,31 @@ make it public or create a `ghcr` docker-registry secret in `mcp` and uncomment 
 | `ENABLE_WRITE_TOOLS` | `false` | Register write tools (none exist yet) |
 | `SYSTEM_NAMESPACES` | kube-system,… | Hidden from `get_inventory` unless `include_system=true` |
 | `KUBE_CONTEXT` | current context | kubeconfig context when running outside the cluster |
+| `TIMESCAPE_ADDR` / `TIMESCAPE_TLS` | `hubble-timescape.kube-system.svc.cluster.local:443` / `false` | Timescape gRPC |
+| `HUBBLE_RELAY_ADDR` / `HUBBLE_RELAY_TLS` | `hubble-relay.kube-system.svc.cluster.local:80` / `false` | Hubble Relay gRPC |
+| `*_CA_FILE` / `*_SERVER_NAME` | unset | CA bundle and TLS name override when TLS is on |
+| `FLOW_QUERY_TIMEOUT` / `MAX_FLOWS` | `30` / `50000` | Limits per flow query |
+
+## Hubble API stubs
+
+`proto/` holds the Observer API definitions from `cilium/cilium` (`api/v1`, v1.19.0).
+The generated Python code in `src/isovalent_mcp/hubble/_proto` is committed; regenerate with
+`./scripts/gen_protos.sh` (needs the `dev` extra).
 
 ## Roadmap
 
 1. ✅ Skeleton, inventory, platform status, policy listing
-2. Communication summary: Hubble Relay / Timescape flows, aggregated per workload pair
+2. ✅ Communication summary: Hubble Relay / Timescape flows, aggregated per workload pair
 3. Microsegmentation: `analyze_segmentation` (tier inference) → `generate_cilium_policy` → gated `apply_policy`
 4. Tetragon: `generate_tracing_policy` from a watchlist of attacker commands (MITRE ATT&CK)
 5. Splunk: export flows and Tetragon execs, `generate_splunk_detection` (SPL for the "N of M commands" threshold
    and network anomalies), investigation tools that pivot pod → flows → process tree
+
+## Port convention (namespace `mcp`)
+
+NodePorts are cluster-wide (range 30000–32767), so this convention is kept by hand:
+
+| NodePort | MCP server |
+|---|---|
+| 30810 | isovalent-mcp |
+| 30811 | (next server) |

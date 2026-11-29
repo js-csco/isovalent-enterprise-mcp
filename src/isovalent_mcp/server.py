@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import functools
 import logging
-from typing import Annotated, Any, Callable
+from dataclasses import replace
+from typing import Annotated, Any, Callable, Literal
 
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
@@ -14,7 +16,9 @@ from starlette.responses import JSONResponse
 
 from . import __version__
 from .config import Settings
+from .hubble.client import Endpoint, FlowSource, FlowSourceError, HubbleClient
 from .k8s import Cluster, ClusterError, KubeCluster
+from .tools import flows as fl
 from .tools import inventory as inv
 
 log = logging.getLogger("isovalent_mcp")
@@ -23,7 +27,10 @@ INSTRUCTIONS = """\
 Tools for an Isovalent Enterprise Kubernetes cluster (Cilium, Hubble, Tetragon, Timescape).
 Start with get_platform_status to see which components are installed and healthy,
 then get_inventory for workloads/services per namespace, and list_policies for existing
-Cilium network policies and Tetragon tracing policies. All current tools are read-only.
+Cilium network policies and Tetragon tracing policies.
+get_communication_summary shows who talks to whom (from Hubble Timescape history or live
+Hubble Relay flows), aggregated per workload pair, port and verdict. If it fails, run
+check_flow_sources. All current tools are read-only.
 """
 
 READ_ONLY = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
@@ -32,6 +39,32 @@ settings = Settings.from_env()
 mcp = FastMCP("isovalent-enterprise", instructions=INSTRUCTIONS, version=__version__)
 
 _cluster: Cluster | None = None
+_flow_sources: dict[str, FlowSource] = {}
+
+
+def flow_endpoints() -> dict[str, Endpoint]:
+    return {
+        "timescape": Endpoint(
+            "timescape",
+            settings.timescape_addr,
+            settings.timescape_tls,
+            settings.timescape_ca_file,
+            settings.timescape_server_name,
+        ),
+        "relay": Endpoint(
+            "relay",
+            settings.relay_addr,
+            settings.relay_tls,
+            settings.relay_ca_file,
+            settings.relay_server_name,
+        ),
+    }
+
+
+def get_flow_source(name: str) -> FlowSource:
+    if name not in _flow_sources:
+        _flow_sources[name] = HubbleClient(flow_endpoints()[name])
+    return _flow_sources[name]
 
 
 def get_cluster() -> Cluster:
@@ -52,7 +85,7 @@ def cluster_tool(fn: Callable[..., Any]) -> Callable[..., Any]:
     def wrapper(*args: Any, **kwargs: Any) -> Any:
         try:
             return fn(*args, **kwargs)
-        except (ClusterError, ValueError) as exc:
+        except (ClusterError, FlowSourceError, ValueError) as exc:
             raise ToolError(str(exc)) from exc
 
     return wrapper
@@ -104,6 +137,96 @@ def list_policies(
     """List Cilium network policies (namespaced and cluster-wide), Kubernetes NetworkPolicies
     and Tetragon TracingPolicies with a short summary of what each one selects and does."""
     return inv.policies(get_cluster(), namespace=namespace, kinds=kinds, include_spec=include_spec)
+
+
+@mcp.tool(annotations=READ_ONLY)
+@cluster_tool
+def get_communication_summary(
+    namespace: Annotated[
+        str | None,
+        Field(description="Only flows where the source or destination is in this namespace. Omit for all."),
+    ] = None,
+    since_minutes: Annotated[
+        int, Field(ge=1, le=7 * 24 * 60, description="How far back to look, in minutes (default 60).")
+    ] = 60,
+    source: Annotated[
+        Literal["timescape", "relay"],
+        Field(
+            description="timescape = stored flow history (default); relay = live flows from "
+            "Hubble Relay's short in-memory buffer (only the last few minutes)."
+        ),
+    ] = "timescape",
+    top: Annotated[int, Field(ge=1, le=500, description="Maximum number of edges to return.")] = 100,
+) -> dict:
+    """Who talks to whom: aggregates Hubble flows into edges
+    (source workload -> destination workload, protocol, port) with flow counts and verdicts
+    (FORWARDED / DROPPED / AUDIT), drop reasons, policies that allowed the traffic,
+    external destinations (world:<dns name or ip>) and DNS names each workload resolves.
+    Workloads are named namespace/workload. Use this as the basis for network
+    segmentation and policy design."""
+    until = dt.datetime.now(dt.timezone.utc)
+    since = until - dt.timedelta(minutes=since_minutes)
+    stats: dict = {}
+    flows = get_flow_source(source).get_flows(
+        since=since,
+        until=until,
+        whitelist=fl.namespace_filters(namespace),
+        blacklist=[],
+        max_flows=settings.max_flows,
+        timeout=settings.flow_query_timeout,
+        stats=stats,
+    )
+    result = fl.summarize(flows, top=top)
+    notes = []
+    if stats.get("stopped_by") == "max_flows":
+        notes.append(
+            f"Stopped after {settings.max_flows} flows; the summary covers only part of the "
+            "window. Use a shorter since_minutes or a namespace filter."
+        )
+    elif stats.get("stopped_by") == "timeout":
+        notes.append(
+            f"Query hit the {settings.flow_query_timeout:.0f}s timeout; the summary covers only "
+            "part of the window."
+        )
+    if source == "relay":
+        notes.append("Relay only holds a short buffer of recent flows; use timescape for history.")
+    if result["flows_read"] == 0:
+        notes.append("No flows found. Check the namespace name and time window, or run check_flow_sources.")
+    return {
+        "query": {
+            "source": source,
+            "namespace": namespace,
+            "since": since.isoformat(),
+            "until": until.isoformat(),
+        },
+        **result,
+        "notes": notes,
+    }
+
+
+@mcp.tool(annotations=READ_ONLY)
+def check_flow_sources() -> dict:
+    """Diagnose connectivity to Hubble Timescape and Hubble Relay: reachability, server
+    status and version. If the configured mode fails, the other TLS mode is tried too,
+    to tell whether the server expects TLS."""
+    report = {}
+    for name, ep in flow_endpoints().items():
+        entry: dict[str, Any] = {"address": ep.address, "tls": ep.tls}
+        try:
+            entry["status"] = HubbleClient(ep).server_status()
+            entry["ok"] = True
+        except FlowSourceError as exc:
+            entry["ok"] = False
+            entry["error"] = str(exc)
+            alt = replace(ep, tls=not ep.tls)
+            try:
+                HubbleClient(alt).server_status()
+                env = {"timescape": "TIMESCAPE_TLS", "relay": "HUBBLE_RELAY_TLS"}[name]
+                entry["hint"] = f"Works with tls={alt.tls}: set {env}={str(alt.tls).lower()}."
+            except FlowSourceError as alt_exc:
+                entry["alternate_tls_error"] = str(alt_exc)
+        report[name] = entry
+    return report
 
 
 @mcp.custom_route("/healthz", methods=["GET"])

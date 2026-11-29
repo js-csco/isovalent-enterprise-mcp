@@ -7,8 +7,10 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
 from isovalent_mcp import server
+from isovalent_mcp.hubble.client import Endpoint, HubbleClient
 
 from fake_cluster import FakeCluster
+from flow_fixtures import NS, astronomy_flows, start_fake_server
 
 
 @pytest.fixture(autouse=True)
@@ -26,7 +28,13 @@ def test_tools_are_listed_read_only():
             return await c.list_tools()
 
     tools = {t.name: t for t in run(go())}
-    assert set(tools) == {"get_platform_status", "get_inventory", "list_policies"}
+    assert set(tools) == {
+        "get_platform_status",
+        "get_inventory",
+        "list_policies",
+        "get_communication_summary",
+        "check_flow_sources",
+    }
     for t in tools.values():
         assert t.annotations.read_only_hint is True
 
@@ -47,3 +55,38 @@ def test_validation_error_becomes_tool_error():
 
     with pytest.raises(ToolError, match="Unknown policy kinds"):
         run(go())
+
+
+@pytest.fixture
+def fake_hubble(monkeypatch):
+    srv, _, addr = start_fake_server(astronomy_flows())
+    monkeypatch.setattr(server, "_flow_sources", {"timescape": HubbleClient(Endpoint("timescape", addr))})
+    yield addr
+    srv.stop(None)
+
+
+def test_call_get_communication_summary(fake_hubble):
+    async def go():
+        async with Client(server.mcp) as c:
+            return await c.call_tool("get_communication_summary", {"namespace": NS, "since_minutes": 30})
+
+    data = run(go()).structured_content
+    assert data["query"]["source"] == "timescape"
+    assert data["edges"][0]["src"] == f"{NS}/frontend"
+    assert data["notes"] == []
+
+
+def test_check_flow_sources(fake_hubble, monkeypatch):
+    from dataclasses import replace
+
+    monkeypatch.setattr(
+        server, "settings", replace(server.settings, timescape_addr=fake_hubble, relay_addr="127.0.0.1:1")
+    )
+
+    async def go():
+        async with Client(server.mcp) as c:
+            return await c.call_tool("check_flow_sources", {})
+
+    data = run(go()).structured_content
+    assert data["timescape"]["ok"] is True
+    assert data["relay"]["ok"] is False and "alternate_tls_error" in data["relay"]
