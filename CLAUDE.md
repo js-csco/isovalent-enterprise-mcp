@@ -13,5 +13,7 @@
 - Hubble Relay: plaintext on `hubble-relay.kube-system:80`. Timescape: TLS on
   `hubble-timescape.kube-system:443`, cert issued by "Cilium CA" (no mTLS); the server reads the CA from
   ConfigMap `kube-system/hubble-ca-cert`.
+- Manifests are deployed as a Portainer stack bound to namespace `mcp`: every namespaced resource
+  must live in `mcp` (no Role/RoleBinding in kube-system); cluster-scoped resources are fine.
 - The astronomy shop demo was removed (too much memory); test namespaces vary.
 - The owner tests from a Mac with `uvx fastmcp call http://10.10.6.70:30810/mcp <tool> key=value`.

@@ -20,6 +20,13 @@ rules:
   - apiGroups: ["networking.k8s.io"]
     resources: ["networkpolicies"]
     verbs: ["get", "list"]
+  # Cilium's public CA certificate, needed to verify Timescape's TLS certificate.
+  # Only ConfigMaps with exactly this name (no Secrets). Cluster-scoped on purpose:
+  # Portainer stacks cannot create a Role in kube-system.
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["hubble-ca-cert"]
+    verbs: ["get"]
   - apiGroups: ["cilium.io"]
     resources:
       - ciliumnetworkpolicies
@@ -38,33 +45,6 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
   name: isovalent-mcp-read
-subjects:
-  - kind: ServiceAccount
-    name: isovalent-mcp
-    namespace: mcp
----
-# Read Cilium's public CA certificate (needed to verify Timescape's TLS certificate).
-# Scoped to this single ConfigMap; no access to Secrets.
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: isovalent-mcp-read-ca
-  namespace: kube-system
-rules:
-  - apiGroups: [""]
-    resources: ["configmaps"]
-    resourceNames: ["hubble-ca-cert"]
-    verbs: ["get"]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: isovalent-mcp-read-ca
-  namespace: kube-system
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: isovalent-mcp-read-ca
 subjects:
   - kind: ServiceAccount
     name: isovalent-mcp
