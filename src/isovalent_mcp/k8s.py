@@ -41,12 +41,12 @@ class Cluster(Protocol):
 def _explain(exc: ApiException, what: str) -> ClusterError:
     if exc.status == 403:
         return ClusterError(
-            f"Forbidden while listing {what}. The MCP server's service account is "
+            f"Forbidden while reading {what}. The MCP server's service account is "
             "missing RBAC permissions (see deploy/k8s/rbac.yaml)."
         )
     if exc.status == 401:
-        return ClusterError(f"Unauthorized while listing {what}: check kubeconfig / token.")
-    return ClusterError(f"Kubernetes API error while listing {what}: {exc.status} {exc.reason}")
+        return ClusterError(f"Unauthorized while reading {what}: check kubeconfig / token.")
+    return ClusterError(f"Kubernetes API error while reading {what}: {exc.status} {exc.reason}")
 
 
 class KubeCluster:

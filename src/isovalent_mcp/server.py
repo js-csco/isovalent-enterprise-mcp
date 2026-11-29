@@ -256,13 +256,26 @@ def get_communication_summary(
 _ENV_PREFIX = {"timescape": "TIMESCAPE", "relay": "HUBBLE_RELAY"}
 
 
-def _tls_advice(name: str, ep: Endpoint, cert: dict) -> list[str]:
-    """Turn a TLS probe of the server into concrete configuration steps."""
+def _tls_advice(name: str, ep: Endpoint, cert: dict, error: str = "") -> list[str]:
+    """Turn a TLS probe of the server into the configuration steps that are still missing."""
     env = _ENV_PREFIX[name]
     if not cert.get("tls"):
         return []
-    steps = [f"The server uses TLS: set {env}_TLS=true."]
-    if cert.get("issuer"):
+    steps = []
+    if not ep.tls:
+        steps.append(f"The server uses TLS: set {env}_TLS=true.")
+    if "CA ConfigMap" in error and "Forbidden" in error:
+        ns_name = (ep.ca_configmap or "").partition(":")[0]
+        steps.append(
+            f"The CA ConfigMap {ns_name} is configured, but the service account may not read it. "
+            "Re-apply deploy/k8s/rbac.yaml: the ClusterRole isovalent-mcp-read needs "
+            f"'get' on configmaps named '{ns_name.partition('/')[2]}'. Check with: kubectl auth can-i get "
+            f"configmap/{ns_name.partition('/')[2]} -n {ns_name.partition('/')[0]} "
+            "--as=system:serviceaccount:mcp:isovalent-mcp"
+        )
+    elif "CA ConfigMap" in error:
+        steps.append(error.partition(": ")[2] or error)
+    elif cert.get("issuer") and not (ep.ca_configmap or ep.ca_file):
         where = (
             f" Cilium publishes it as the ConfigMap kube-system/hubble-ca-cert: set "
             f"{env}_CA_CONFIGMAP=kube-system/hubble-ca-cert."
@@ -270,12 +283,17 @@ def _tls_advice(name: str, ep: Endpoint, cert: dict) -> list[str]:
             else f" Put it in a ConfigMap and set {env}_CA_CONFIGMAP=<namespace>/<name>."
         )
         steps.append(f"Its certificate is issued by '{cert['issuer']}', so the server needs that CA.{where}")
-    if cert.get("dns_names") and not cert.get("address_matches_cert"):
+    elif cert.get("issuer"):
+        steps.append(
+            f"A CA is configured, but the certificate (issuer '{cert['issuer']}') still fails "
+            "verification: check that the configured CA is that issuer."
+        )
+    if cert.get("dns_names") and not cert.get("address_matches_cert") and not ep.server_name:
         steps.append(
             f"The certificate is not valid for '{ep.address.rpartition(':')[0]}': set "
             f"{env}_SERVER_NAME to one of {cert['dns_names']}."
         )
-    if cert.get("client_cert_required"):
+    if cert.get("client_cert_required") and not ep.cert_file:
         steps.append(
             f"The server requires a client certificate (mTLS): set {env}_CLIENT_CERT_FILE and "
             f"{env}_CLIENT_KEY_FILE."
@@ -310,7 +328,7 @@ def check_flow_sources() -> dict:
                 entry["alternate_tls_error"] = str(alt_exc)
                 cert = probe_tls(ep.address)
                 entry["server_certificate"] = cert
-                if advice := _tls_advice(name, ep, cert):
+                if advice := _tls_advice(name, ep, cert, entry["error"]):
                     entry["next_steps"] = advice
         report[name] = entry
     return report

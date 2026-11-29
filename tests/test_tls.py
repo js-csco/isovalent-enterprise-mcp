@@ -185,3 +185,24 @@ def test_missing_ca_configmap_explains_fix(monkeypatch):
     ep = Endpoint("timescape", "x:443", tls=True, ca_configmap="kube-system/hubble-ca-cert")
     with pytest.raises(FlowSourceError, match="create configmap"):
         server.with_ca(ep)
+
+
+def test_forbidden_ca_configmap_points_at_rbac(tls_server, monkeypatch):
+    from dataclasses import replace
+
+    from fake_cluster import FakeCluster
+    from isovalent_mcp.k8s import ClusterError
+
+    class ForbiddenCluster(FakeCluster):
+        def get_configmap_value(self, namespace, name, key):
+            raise ClusterError(f"Forbidden while reading configmap {namespace}/{name}.")
+
+    monkeypatch.setattr(server, "_cluster", ForbiddenCluster())
+    monkeypatch.setattr(
+        server, "settings",
+        replace(server.settings, timescape_addr=tls_server, timescape_tls=True,
+                timescape_ca_configmap="kube-system/hubble-ca-cert", relay_addr="127.0.0.1:1"),
+    )
+    steps = " ".join(server.check_flow_sources()["timescape"]["next_steps"])
+    assert "rbac.yaml" in steps and "kubectl auth can-i" in steps
+    assert "TIMESCAPE_TLS=true" not in steps  # already set, so not repeated
