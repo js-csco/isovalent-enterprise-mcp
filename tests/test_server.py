@@ -90,3 +90,22 @@ def test_check_flow_sources(fake_hubble, monkeypatch):
     data = run(go()).structured_content
     assert data["timescape"]["ok"] is True
     assert data["relay"]["ok"] is False and "alternate_tls_error" in data["relay"]
+
+
+def test_empty_summary_names_missing_namespace(fake_hubble, monkeypatch):
+    from isovalent_mcp.hubble.client import HubbleClient, Endpoint
+    from flow_fixtures import start_fake_server
+
+    srv, _, addr = start_fake_server([])
+    monkeypatch.setattr(server, "_flow_sources", {"relay": HubbleClient(Endpoint("relay", addr))})
+    try:
+        async def go():
+            async with Client(server.mcp) as c:
+                return await c.call_tool(
+                    "get_communication_summary", {"namespace": "otel-demo", "source": "relay"}
+                )
+
+        notes = " ".join(run(go()).structured_content["notes"])
+        assert "'otel-demo' does not exist" in notes and "astronomy-shop" in notes
+    finally:
+        srv.stop(None)

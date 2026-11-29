@@ -146,6 +146,21 @@ def list_policies(
     return inv.policies(get_cluster(), namespace=namespace, kinds=kinds, include_spec=include_spec)
 
 
+def _no_flows_hint(namespace: str | None) -> str:
+    """Explain an empty result; the most common cause is a wrong namespace name."""
+    if namespace:
+        try:
+            existing = sorted(n["metadata"]["name"] for n in get_cluster().list_namespaces())
+        except Exception:  # hint only; never fail the tool because of it
+            existing = []
+        if existing and namespace not in existing:
+            return f"Namespace '{namespace}' does not exist. Existing namespaces: {existing}."
+    return (
+        "No flows found in this window. Try a longer since_minutes, another source, "
+        "or run check_flow_sources."
+    )
+
+
 @mcp.tool(annotations=READ_ONLY)
 @cluster_tool
 def get_communication_summary(
@@ -198,7 +213,7 @@ def get_communication_summary(
     if source == "relay":
         notes.append("Relay only holds a short buffer of recent flows; use timescape for history.")
     if result["flows_read"] == 0:
-        notes.append("No flows found. Check the namespace name and time window, or run check_flow_sources.")
+        notes.append(_no_flows_hint(namespace))
     return {
         "query": {
             "source": source,

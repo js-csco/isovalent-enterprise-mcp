@@ -5,6 +5,12 @@ on:
     branches: [main, "claude/**"]
   pull_request:
 
+# A newer push to the same branch cancels the running build, so an older build
+# can never overwrite the :main image after a newer one.
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
   packages: write
