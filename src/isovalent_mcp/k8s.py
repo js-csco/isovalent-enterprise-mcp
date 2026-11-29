@@ -35,6 +35,7 @@ class Cluster(Protocol):
     def list_services(self, namespace: str | None = None) -> list[Obj]: ...
     def list_network_policies(self, namespace: str | None = None) -> list[Obj]: ...
     def list_crd(self, kind: str, namespace: str | None = None) -> list[Obj] | None: ...
+    def get_configmap_value(self, namespace: str, name: str, key: str) -> str | None: ...
 
 
 def _explain(exc: ApiException, what: str) -> ClusterError:
@@ -128,3 +129,13 @@ class KubeCluster:
                 return None
             raise _explain(exc, plural) from exc
         return result.get("items", [])
+
+    def get_configmap_value(self, namespace: str, name: str, key: str) -> str | None:
+        """One key of a ConfigMap, or None if the ConfigMap or key does not exist."""
+        try:
+            cm = self._core.read_namespaced_config_map(name, namespace)
+        except ApiException as exc:
+            if exc.status == 404:
+                return None
+            raise _explain(exc, f"configmap {namespace}/{name}") from exc
+        return (cm.data or {}).get(key)

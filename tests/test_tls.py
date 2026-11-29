@@ -132,8 +132,56 @@ def test_mtls_with_client_cert(mtls_server, pki):
 def test_check_flow_sources_gives_next_steps(tls_server, monkeypatch):
     from dataclasses import replace
 
-    monkeypatch.setattr(server, "settings", replace(server.settings, timescape_addr=tls_server, relay_addr="127.0.0.1:1"))
+    monkeypatch.setattr(
+        server,
+        "settings",
+        replace(
+            server.settings, timescape_addr=tls_server, timescape_tls=False,
+            timescape_ca_configmap=None, relay_addr="127.0.0.1:1",
+        ),
+    )
     entry = server.check_flow_sources()["timescape"]
     assert entry["ok"] is False
     steps = " ".join(entry["next_steps"])
-    assert "TIMESCAPE_TLS=true" in steps and "Cilium CA" in steps and "TIMESCAPE_SERVER_NAME" in steps
+    assert "TIMESCAPE_TLS=true" in steps and "TIMESCAPE_SERVER_NAME" in steps
+    assert "TIMESCAPE_CA_CONFIGMAP=kube-system/hubble-ca-cert" in steps
+
+
+def test_ca_from_configmap(tls_server, pki, monkeypatch):
+    """Like the lab: Timescape cert signed by the Cilium CA, CA read from kube-system/hubble-ca-cert."""
+    from dataclasses import replace
+
+    from fake_cluster import FakeCluster
+
+    cluster = FakeCluster()
+    cluster.configmaps[("kube-system", "hubble-ca-cert")] = {"ca.crt": open(pki["ca.crt"]).read()}
+    monkeypatch.setattr(server, "_cluster", cluster)
+    monkeypatch.setattr(server, "_flow_sources", {})
+    monkeypatch.setattr(
+        server,
+        "settings",
+        replace(
+            server.settings,
+            timescape_addr=tls_server,
+            timescape_tls=True,
+            timescape_ca_configmap="kube-system/hubble-ca-cert",
+            timescape_server_name="x.hubble-timescape.cilium.io",  # fake cert is not for 127.0.0.1
+            relay_addr="127.0.0.1:1",
+        ),
+    )
+    entry = server.check_flow_sources()["timescape"]
+    assert entry["ok"] is True, entry
+    assert entry["status"]["version"] == "fake-1.19"
+    flows = list(server.get_flow_source("timescape").get_flows(dt.datetime.now(dt.timezone.utc), None, [], [], 100, 5))
+    assert flows
+
+
+def test_missing_ca_configmap_explains_fix(monkeypatch):
+    from isovalent_mcp.hubble.client import Endpoint
+
+    from fake_cluster import FakeCluster
+
+    monkeypatch.setattr(server, "_cluster", FakeCluster())
+    ep = Endpoint("timescape", "x:443", tls=True, ca_configmap="kube-system/hubble-ca-cert")
+    with pytest.raises(FlowSourceError, match="create configmap"):
+        server.with_ca(ep)

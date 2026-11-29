@@ -55,6 +55,7 @@ def flow_endpoints() -> dict[str, Endpoint]:
             settings.timescape_server_name,
             settings.timescape_cert_file,
             settings.timescape_key_file,
+            settings.timescape_ca_configmap,
         ),
         "relay": Endpoint(
             "relay",
@@ -64,13 +65,39 @@ def flow_endpoints() -> dict[str, Endpoint]:
             settings.relay_server_name,
             settings.relay_cert_file,
             settings.relay_key_file,
+            settings.relay_ca_configmap,
         ),
     }
 
 
+def with_ca(ep: Endpoint) -> Endpoint:
+    """Load the CA certificate from a ConfigMap ("namespace/name[:key]") via the Kubernetes API.
+
+    Cilium publishes its CA as the ConfigMap kube-system/hubble-ca-cert. Reading it at
+    runtime avoids copying certificates between namespaces and follows CA rotation."""
+    if not ep.tls or not ep.ca_configmap or ep.ca_file or ep.ca_pem:
+        return ep
+    ref, _, key = ep.ca_configmap.partition(":")
+    namespace, _, name = ref.partition("/")
+    if not namespace or not name:
+        raise FlowSourceError(f"{ep.name}: CA ConfigMap must look like 'namespace/name[:key]', got '{ep.ca_configmap}'.")
+    key = key or "ca.crt"
+    try:
+        pem = get_cluster().get_configmap_value(namespace, name, key)
+    except ClusterError as exc:
+        raise FlowSourceError(f"{ep.name}: cannot read CA ConfigMap {ref}: {exc}") from exc
+    if not pem:
+        raise FlowSourceError(
+            f"{ep.name}: CA ConfigMap {ref} (key {key}) not found. Create one in any namespace the "
+            f"server may read, e.g. 'kubectl -n mcp create configmap timescape-ca --from-file=ca.crt', "
+            f"and point {_ENV_PREFIX[ep.name]}_CA_CONFIGMAP at it."
+        )
+    return replace(ep, ca_pem=pem.encode())
+
+
 def get_flow_source(name: str) -> FlowSource:
     if name not in _flow_sources:
-        _flow_sources[name] = HubbleClient(flow_endpoints()[name])
+        _flow_sources[name] = HubbleClient(with_ca(flow_endpoints()[name]))
     return _flow_sources[name]
 
 
@@ -236,10 +263,13 @@ def _tls_advice(name: str, ep: Endpoint, cert: dict) -> list[str]:
         return []
     steps = [f"The server uses TLS: set {env}_TLS=true."]
     if cert.get("issuer"):
-        steps.append(
-            f"Its certificate is issued by '{cert['issuer']}'. Mount that CA certificate into the pod "
-            f"and set {env}_CA_FILE to its path."
+        where = (
+            f" Cilium publishes it as the ConfigMap kube-system/hubble-ca-cert: set "
+            f"{env}_CA_CONFIGMAP=kube-system/hubble-ca-cert."
+            if cert["issuer"] == "Cilium CA"
+            else f" Put it in a ConfigMap and set {env}_CA_CONFIGMAP=<namespace>/<name>."
         )
+        steps.append(f"Its certificate is issued by '{cert['issuer']}', so the server needs that CA.{where}")
     if cert.get("dns_names") and not cert.get("address_matches_cert"):
         steps.append(
             f"The certificate is not valid for '{ep.address.rpartition(':')[0]}': set "
@@ -262,7 +292,10 @@ def check_flow_sources() -> dict:
     report = {}
     for name, ep in flow_endpoints().items():
         entry: dict[str, Any] = {"address": ep.address, "tls": ep.tls}
+        if ep.ca_configmap:
+            entry["ca_configmap"] = ep.ca_configmap
         try:
+            ep = with_ca(ep)
             entry["status"] = HubbleClient(ep).server_status()
             entry["ok"] = True
         except FlowSourceError as exc:

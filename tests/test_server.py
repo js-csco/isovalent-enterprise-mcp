@@ -80,7 +80,7 @@ def test_check_flow_sources(fake_hubble, monkeypatch):
     from dataclasses import replace
 
     monkeypatch.setattr(
-        server, "settings", replace(server.settings, timescape_addr=fake_hubble, relay_addr="127.0.0.1:1")
+        server, "settings", replace(server.settings, timescape_addr=fake_hubble, timescape_tls=False, relay_addr="127.0.0.1:1")
     )
 
     async def go():

@@ -32,6 +32,8 @@ class Endpoint:
     server_name: str | None = None  # TLS name override (e.g. *.hubble-relay.cilium.io)
     cert_file: str | None = None  # client certificate for mTLS
     key_file: str | None = None  # client key for mTLS
+    ca_configmap: str | None = None  # "namespace/name[:key]" holding the CA (resolved by the server)
+    ca_pem: bytes | None = None  # CA certificate content, takes precedence over ca_file
 
 
 class FlowSource(Protocol):
@@ -77,7 +79,7 @@ class HubbleClient:
                         raise FlowSourceError(f"{self.name}: cannot read {path}: {exc}") from exc
 
                 creds = grpc.ssl_channel_credentials(
-                    root_certificates=read(ep.ca_file),
+                    root_certificates=ep.ca_pem or read(ep.ca_file),
                     private_key=read(ep.key_file),
                     certificate_chain=read(ep.cert_file),
                 )

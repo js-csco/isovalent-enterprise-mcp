@@ -10,6 +10,8 @@
 - Cluster `core`, single node, k3s, managed with Portainer. MCP server in namespace `mcp`,
   NodePort 30810 (`http://10.10.6.70:30810/mcp`). Next MCP servers: 30811, 30812, ...
 - Isovalent Enterprise 1.19 (Cilium, Hubble Relay, Timescape Lite, Tetragon), all in `kube-system`.
-- Hubble Relay: plaintext on `hubble-relay.kube-system:80`. Timescape: TLS with a private CA on
-  `hubble-timescape.kube-system:443`.
+- Hubble Relay: plaintext on `hubble-relay.kube-system:80`. Timescape: TLS on
+  `hubble-timescape.kube-system:443`, cert issued by "Cilium CA" (no mTLS); the server reads the CA from
+  ConfigMap `kube-system/hubble-ca-cert`.
+- The astronomy shop demo was removed (too much memory); test namespaces vary.
 - The owner tests from a Mac with `uvx fastmcp call http://10.10.6.70:30810/mcp <tool> key=value`.

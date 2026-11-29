@@ -98,9 +98,11 @@ make it public or create a `ghcr` docker-registry secret in `mcp` and uncomment 
 | `ENABLE_WRITE_TOOLS` | `false` | Register write tools (none exist yet) |
 | `SYSTEM_NAMESPACES` | kube-system,… | Hidden from `get_inventory` unless `include_system=true` |
 | `KUBE_CONTEXT` | current context | kubeconfig context when running outside the cluster |
-| `TIMESCAPE_ADDR` / `TIMESCAPE_TLS` | `hubble-timescape.kube-system.svc.cluster.local:443` / `false` | Timescape gRPC |
+| `TIMESCAPE_ADDR` / `TIMESCAPE_TLS` | `hubble-timescape.kube-system.svc.cluster.local:443` / `true` | Timescape gRPC |
+| `TIMESCAPE_CA_CONFIGMAP` | `kube-system/hubble-ca-cert` | ConfigMap (`namespace/name[:key]`) with the CA, read via the API (RBAC: only this ConfigMap) |
 | `HUBBLE_RELAY_ADDR` / `HUBBLE_RELAY_TLS` | `hubble-relay.kube-system.svc.cluster.local:80` / `false` | Hubble Relay gRPC |
-| `*_CA_FILE` / `*_SERVER_NAME` | unset | CA bundle and TLS name override when TLS is on |
+| `*_CA_FILE` / `*_SERVER_NAME` | unset | CA file and TLS name override when TLS is on |
+| `*_CLIENT_CERT_FILE` / `*_CLIENT_KEY_FILE` | unset | Client certificate for mTLS |
 | `FLOW_QUERY_TIMEOUT` / `MAX_FLOWS` | `30` / `50000` | Limits per flow query |
 
 ## Hubble API stubs

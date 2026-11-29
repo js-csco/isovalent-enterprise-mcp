@@ -48,6 +48,7 @@ def service(name, ns, selector, port, target):
 class FakeCluster:
     def __init__(self, with_tetragon_crds: bool = True):
         self.with_tetragon_crds = with_tetragon_crds
+        self.configmaps: dict[tuple[str, str], dict[str, str]] = {}
         self.namespaces = ["kube-system", "tetragon", "hubble-timescape", "astronomy-shop", "mcp"]
         self.pods = [
             pod("cilium-aaaaa", "kube-system", {"k8s-app": "cilium"}, "quay.io/isovalent/cilium:v1.18.3-cee.1", "node-1"),
@@ -122,3 +123,6 @@ class FakeCluster:
         if kind.startswith("Tracing") and not self.with_tetragon_crds:
             return None
         return self._filter(self.crds[kind], namespace)
+
+    def get_configmap_value(self, namespace, name, key):
+        return self.configmaps.get((namespace, name), {}).get(key)
