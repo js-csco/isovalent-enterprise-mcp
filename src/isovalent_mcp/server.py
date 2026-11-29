@@ -28,7 +28,7 @@ log = logging.getLogger("isovalent_mcp")
 INSTRUCTIONS = """\
 Tools for an Isovalent Enterprise Kubernetes cluster (Cilium, Hubble, Tetragon, Timescape).
 Start with get_platform_status to see which components are installed and healthy,
-then get_inventory for workloads/services per namespace, and list_policies for existing
+(check_permissions explains Forbidden errors), then get_inventory for workloads/services per namespace, and list_policies for existing
 Cilium network policies and Tetragon tracing policies.
 get_communication_summary shows who talks to whom (from Hubble Timescape history or live
 Hubble Relay flows), aggregated per workload pair, port and verdict. If it fails, run
@@ -255,6 +255,46 @@ def get_communication_summary(
 
 _ENV_PREFIX = {"timescape": "TIMESCAPE", "relay": "HUBBLE_RELAY"}
 
+# What the server needs, as (description, verb, resource, group, namespace, name).
+REQUIRED_PERMISSIONS = [
+    ("list namespaces", "list", "namespaces", "", None, None),
+    ("list pods", "list", "pods", "", None, None),
+    ("list services", "list", "services", "", None, None),
+    ("list deployments", "list", "deployments", "apps", None, None),
+    ("list statefulsets", "list", "statefulsets", "apps", None, None),
+    ("list daemonsets", "list", "daemonsets", "apps", None, None),
+    ("list networkpolicies", "list", "networkpolicies", "networking.k8s.io", None, None),
+    ("list ciliumnetworkpolicies", "list", "ciliumnetworkpolicies", "cilium.io", None, None),
+    ("list ciliumclusterwidenetworkpolicies", "list", "ciliumclusterwidenetworkpolicies", "cilium.io", None, None),
+    ("list tracingpolicies", "list", "tracingpolicies", "cilium.io", None, None),
+    ("list tracingpoliciesnamespaced", "list", "tracingpoliciesnamespaced", "cilium.io", None, None),
+]
+
+
+@mcp.tool(annotations=READ_ONLY)
+@cluster_tool
+def check_permissions() -> dict:
+    """Check which Kubernetes permissions the MCP server's service account has, the same
+    check as `kubectl auth can-i`. Use it when a tool reports Forbidden, or after
+    changing deploy/k8s/rbac.yaml, to confirm the new RBAC rules are active."""
+    cluster = get_cluster()
+    checks = list(REQUIRED_PERMISSIONS)
+    for ep in flow_endpoints().values():
+        if ep.tls and ep.ca_configmap:
+            ns, _, name = ep.ca_configmap.partition(":")[0].partition("/")
+            checks.append((f"get configmap {ns}/{name} (CA for {ep.name})", "get", "configmaps", "", ns, name))
+    results = {desc: cluster.can_i(verb, res, group, ns, name) for desc, verb, res, group, ns, name in checks}
+    missing = [d for d, ok in results.items() if not ok]
+    return {
+        "all_granted": not missing,
+        "missing": missing,
+        "permissions": results,
+        "hint": "Re-apply deploy/k8s/rbac.yaml (Portainer: Pull and redeploy) and run this again; "
+        "RBAC changes apply immediately, no pod restart needed."
+        if missing
+        else None,
+    }
+
 
 def _tls_advice(name: str, ep: Endpoint, cert: dict, error: str = "") -> list[str]:
     """Turn a TLS probe of the server into the configuration steps that are still missing."""
@@ -271,7 +311,7 @@ def _tls_advice(name: str, ep: Endpoint, cert: dict, error: str = "") -> list[st
             "Re-apply deploy/k8s/rbac.yaml: the ClusterRole isovalent-mcp-read needs "
             f"'get' on configmaps named '{ns_name.partition('/')[2]}'. Check with: kubectl auth can-i get "
             f"configmap/{ns_name.partition('/')[2]} -n {ns_name.partition('/')[0]} "
-            "--as=system:serviceaccount:mcp:isovalent-mcp"
+            "--as=system:serviceaccount:mcp:isovalent-mcp, or run the check_permissions tool."
         )
     elif "CA ConfigMap" in error:
         steps.append(error.partition(": ")[2] or error)

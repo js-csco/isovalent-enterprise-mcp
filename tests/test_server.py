@@ -34,6 +34,7 @@ def test_tools_are_listed_read_only():
         "list_policies",
         "get_communication_summary",
         "check_flow_sources",
+        "check_permissions",
     }
     for t in tools.values():
         assert t.annotations.read_only_hint is True
@@ -109,3 +110,18 @@ def test_empty_summary_names_missing_namespace(fake_hubble, monkeypatch):
         assert "'otel-demo' does not exist" in notes and "astronomy-shop" in notes
     finally:
         srv.stop(None)
+
+
+def test_check_permissions_reports_missing(monkeypatch):
+    cluster = FakeCluster()
+    cluster.denied = {"configmaps"}
+    monkeypatch.setattr(server, "_cluster", cluster)
+
+    async def go():
+        async with Client(server.mcp) as c:
+            return await c.call_tool("check_permissions", {})
+
+    data = run(go()).structured_content
+    assert data["all_granted"] is False
+    assert data["missing"] == ["get configmap kube-system/hubble-ca-cert (CA for timescape)"]
+    assert data["permissions"]["list pods"] is True

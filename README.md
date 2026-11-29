@@ -35,6 +35,7 @@ Design rules:
 | `list_policies` | read | CiliumNetworkPolicy, CiliumClusterwideNetworkPolicy, NetworkPolicy, TracingPolicy(Namespaced) |
 | `get_communication_summary` | read | Who talks to whom: flows aggregated per workload pair, protocol, port and verdict; drops, external destinations, DNS names |
 | `check_flow_sources` | read | Connectivity / TLS diagnosis for Timescape and Hubble Relay |
+| `check_permissions` | read | Which RBAC permissions the service account has (like `kubectl auth can-i`) |
 
 ### How flows are counted
 

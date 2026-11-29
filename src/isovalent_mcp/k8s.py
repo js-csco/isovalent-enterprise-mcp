@@ -36,6 +36,8 @@ class Cluster(Protocol):
     def list_network_policies(self, namespace: str | None = None) -> list[Obj]: ...
     def list_crd(self, kind: str, namespace: str | None = None) -> list[Obj] | None: ...
     def get_configmap_value(self, namespace: str, name: str, key: str) -> str | None: ...
+    def can_i(self, verb: str, resource: str, group: str = "", namespace: str | None = None,
+              name: str | None = None) -> bool: ...
 
 
 def _explain(exc: ApiException, what: str) -> ClusterError:
@@ -63,6 +65,7 @@ class KubeCluster:
         self._apps = client.AppsV1Api(self._api)
         self._net = client.NetworkingV1Api(self._api)
         self._custom = client.CustomObjectsApi(self._api)
+        self._authz = client.AuthorizationV1Api(self._api)
 
     def _items(self, result: Any) -> list[Obj]:
         return self._api.sanitize_for_serialization(result).get("items", [])
@@ -139,3 +142,20 @@ class KubeCluster:
                 return None
             raise _explain(exc, f"configmap {namespace}/{name}") from exc
         return (cm.data or {}).get(key)
+
+    def can_i(self, verb: str, resource: str, group: str = "", namespace: str | None = None,
+              name: str | None = None) -> bool:
+        """Ask the API server whether this service account may do something
+        (SelfSubjectAccessReview, the same check as `kubectl auth can-i`)."""
+        review = client.V1SelfSubjectAccessReview(
+            spec=client.V1SelfSubjectAccessReviewSpec(
+                resource_attributes=client.V1ResourceAttributes(
+                    verb=verb, resource=resource, group=group, namespace=namespace, name=name
+                )
+            )
+        )
+        try:
+            result = self._authz.create_self_subject_access_review(review)
+        except ApiException as exc:
+            raise _explain(exc, "selfsubjectaccessreviews") from exc
+        return bool(result.status.allowed)
