@@ -30,6 +30,8 @@ class Endpoint:
     tls: bool = False
     ca_file: str | None = None  # PEM CA bundle; system roots when unset
     server_name: str | None = None  # TLS name override (e.g. *.hubble-relay.cilium.io)
+    cert_file: str | None = None  # client certificate for mTLS
+    key_file: str | None = None  # client key for mTLS
 
 
 class FlowSource(Protocol):
@@ -65,11 +67,22 @@ class HubbleClient:
         if self._channel is None:
             ep = self.endpoint
             if ep.tls:
-                root = open(ep.ca_file, "rb").read() if ep.ca_file else None
-                options = [("grpc.ssl_target_name_override", ep.server_name)] if ep.server_name else []
-                self._channel = grpc.secure_channel(
-                    ep.address, grpc.ssl_channel_credentials(root_certificates=root), options=options
+                def read(path: str | None) -> bytes | None:
+                    if not path:
+                        return None
+                    try:
+                        with open(path, "rb") as fh:
+                            return fh.read()
+                    except OSError as exc:
+                        raise FlowSourceError(f"{self.name}: cannot read {path}: {exc}") from exc
+
+                creds = grpc.ssl_channel_credentials(
+                    root_certificates=read(ep.ca_file),
+                    private_key=read(ep.key_file),
+                    certificate_chain=read(ep.cert_file),
                 )
+                options = [("grpc.ssl_target_name_override", ep.server_name)] if ep.server_name else []
+                self._channel = grpc.secure_channel(ep.address, creds, options=options)
             else:
                 self._channel = grpc.insecure_channel(ep.address)
         return observer_pb2_grpc.ObserverStub(self._channel)

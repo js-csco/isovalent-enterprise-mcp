@@ -10,6 +10,7 @@ dependencies = [
     # Must be >= the versions the stubs in hubble/_proto were generated with.
     "grpcio>=1.85.4",
     "protobuf>=7.35.1,<8",
+    "cryptography>=42",
 ]
 
 [project.optional-dependencies]

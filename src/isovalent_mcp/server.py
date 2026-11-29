@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import functools
 import logging
+import os
 from dataclasses import replace
 from typing import Annotated, Any, Callable, Literal
 
@@ -17,6 +18,7 @@ from starlette.responses import JSONResponse
 from . import __version__
 from .config import Settings
 from .hubble.client import Endpoint, FlowSource, FlowSourceError, HubbleClient
+from .hubble.tlsprobe import probe_tls
 from .k8s import Cluster, ClusterError, KubeCluster
 from .tools import flows as fl
 from .tools import inventory as inv
@@ -36,6 +38,7 @@ check_flow_sources. All current tools are read-only.
 READ_ONLY = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
 
 settings = Settings.from_env()
+COMMIT = os.getenv("ISOVALENT_MCP_COMMIT", "dev")[:12]
 mcp = FastMCP("isovalent-enterprise", instructions=INSTRUCTIONS, version=__version__)
 
 _cluster: Cluster | None = None
@@ -50,6 +53,8 @@ def flow_endpoints() -> dict[str, Endpoint]:
             settings.timescape_tls,
             settings.timescape_ca_file,
             settings.timescape_server_name,
+            settings.timescape_cert_file,
+            settings.timescape_key_file,
         ),
         "relay": Endpoint(
             "relay",
@@ -57,6 +62,8 @@ def flow_endpoints() -> dict[str, Endpoint]:
             settings.relay_tls,
             settings.relay_ca_file,
             settings.relay_server_name,
+            settings.relay_cert_file,
+            settings.relay_key_file,
         ),
     }
 
@@ -96,7 +103,7 @@ def cluster_tool(fn: Callable[..., Any]) -> Callable[..., Any]:
 def get_platform_status() -> dict:
     """Show which Isovalent components (Cilium agent/operator, Hubble Relay/UI, Tetragon,
     Timescape) run in the cluster, their readiness, node coverage and image versions."""
-    return inv.platform_status(get_cluster())
+    return {"mcp_server": {"version": __version__, "commit": COMMIT}, **inv.platform_status(get_cluster())}
 
 
 @mcp.tool(annotations=READ_ONLY)
@@ -204,11 +211,39 @@ def get_communication_summary(
     }
 
 
+_ENV_PREFIX = {"timescape": "TIMESCAPE", "relay": "HUBBLE_RELAY"}
+
+
+def _tls_advice(name: str, ep: Endpoint, cert: dict) -> list[str]:
+    """Turn a TLS probe of the server into concrete configuration steps."""
+    env = _ENV_PREFIX[name]
+    if not cert.get("tls"):
+        return []
+    steps = [f"The server uses TLS: set {env}_TLS=true."]
+    if cert.get("issuer"):
+        steps.append(
+            f"Its certificate is issued by '{cert['issuer']}'. Mount that CA certificate into the pod "
+            f"and set {env}_CA_FILE to its path."
+        )
+    if cert.get("dns_names") and not cert.get("address_matches_cert"):
+        steps.append(
+            f"The certificate is not valid for '{ep.address.rpartition(':')[0]}': set "
+            f"{env}_SERVER_NAME to one of {cert['dns_names']}."
+        )
+    if cert.get("client_cert_required"):
+        steps.append(
+            f"The server requires a client certificate (mTLS): set {env}_CLIENT_CERT_FILE and "
+            f"{env}_CLIENT_KEY_FILE."
+        )
+    return steps
+
+
 @mcp.tool(annotations=READ_ONLY)
 def check_flow_sources() -> dict:
     """Diagnose connectivity to Hubble Timescape and Hubble Relay: reachability, server
     status and version. If the configured mode fails, the other TLS mode is tried too,
-    to tell whether the server expects TLS."""
+    and the server's TLS certificate is inspected (issuer, valid names, mTLS) to explain
+    exactly which settings are missing."""
     report = {}
     for name, ep in flow_endpoints().items():
         entry: dict[str, Any] = {"address": ep.address, "tls": ep.tls}
@@ -221,17 +256,21 @@ def check_flow_sources() -> dict:
             alt = replace(ep, tls=not ep.tls)
             try:
                 HubbleClient(alt).server_status()
-                env = {"timescape": "TIMESCAPE_TLS", "relay": "HUBBLE_RELAY_TLS"}[name]
+                env = _ENV_PREFIX[name] + "_TLS"
                 entry["hint"] = f"Works with tls={alt.tls}: set {env}={str(alt.tls).lower()}."
             except FlowSourceError as alt_exc:
                 entry["alternate_tls_error"] = str(alt_exc)
+                cert = probe_tls(ep.address)
+                entry["server_certificate"] = cert
+                if advice := _tls_advice(name, ep, cert):
+                    entry["next_steps"] = advice
         report[name] = entry
     return report
 
 
 @mcp.custom_route("/healthz", methods=["GET"])
 async def healthz(_: Request) -> JSONResponse:
-    return JSONResponse({"status": "ok", "version": __version__})
+    return JSONResponse({"status": "ok", "version": __version__, "commit": COMMIT})
 
 
 def main() -> None:

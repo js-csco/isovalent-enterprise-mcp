@@ -38,6 +38,13 @@ spec:
               value: "hubble-timescape.kube-system.svc.cluster.local:443"
             - name: TIMESCAPE_TLS
               value: "false"
+            # Timescape with a private CA: put its CA certificate into a ConfigMap
+            # "timescape-ca" in this namespace (see README), then uncomment these
+            # and the "timescape-ca" volume + volumeMount below.
+            # - name: TIMESCAPE_CA_FILE
+            #   value: /etc/timescape-ca/ca.crt
+            # - name: TIMESCAPE_SERVER_NAME
+            #   value: "<a DNS name from check_flow_sources -> server_certificate.dns_names>"
             - name: HUBBLE_RELAY_ADDR
               value: "hubble-relay.kube-system.svc.cluster.local:80"
             - name: HUBBLE_RELAY_TLS
@@ -63,9 +70,15 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            # - name: timescape-ca
+            #   mountPath: /etc/timescape-ca
+            #   readOnly: true
       volumes:
         - name: tmp
           emptyDir: {}
+        # - name: timescape-ca
+        #   configMap:
+        #     name: timescape-ca
 ---
 # NodePort so Cursor on your laptop can reach http://<node-ip>:30810/mcp
 apiVersion: v1

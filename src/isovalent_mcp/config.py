@@ -35,11 +35,15 @@ class Settings:
     relay_tls: bool = False
     relay_ca_file: str | None = None
     relay_server_name: str | None = None
+    relay_cert_file: str | None = None
+    relay_key_file: str | None = None
     # Hubble Timescape: flow history.
     timescape_addr: str = "hubble-timescape.kube-system.svc.cluster.local:443"
     timescape_tls: bool = False
     timescape_ca_file: str | None = None
     timescape_server_name: str | None = None
+    timescape_cert_file: str | None = None
+    timescape_key_file: str | None = None
     # Limits for flow queries.
     flow_query_timeout: float = 30.0
     max_flows: int = 50_000
@@ -61,10 +65,14 @@ class Settings:
             relay_tls=_bool(os.getenv("HUBBLE_RELAY_TLS")),
             relay_ca_file=os.getenv("HUBBLE_RELAY_CA_FILE") or None,
             relay_server_name=os.getenv("HUBBLE_RELAY_SERVER_NAME") or None,
+            relay_cert_file=os.getenv("HUBBLE_RELAY_CLIENT_CERT_FILE") or None,
+            relay_key_file=os.getenv("HUBBLE_RELAY_CLIENT_KEY_FILE") or None,
             timescape_addr=os.getenv("TIMESCAPE_ADDR", cls.timescape_addr),
             timescape_tls=_bool(os.getenv("TIMESCAPE_TLS")),
             timescape_ca_file=os.getenv("TIMESCAPE_CA_FILE") or None,
             timescape_server_name=os.getenv("TIMESCAPE_SERVER_NAME") or None,
+            timescape_cert_file=os.getenv("TIMESCAPE_CLIENT_CERT_FILE") or None,
+            timescape_key_file=os.getenv("TIMESCAPE_CLIENT_KEY_FILE") or None,
             flow_query_timeout=float(os.getenv("FLOW_QUERY_TIMEOUT", cls.flow_query_timeout)),
             max_flows=int(os.getenv("MAX_FLOWS", cls.max_flows)),
         )
