@@ -71,6 +71,7 @@ def platform_status(cluster: Cluster) -> Obj:
         images = sorted(
             {c.get("image", "") for p in pods for c in (p.get("spec") or {}).get("containers", [])}
         )
+        pods = [p for p in pods if (p.get("status") or {}).get("phase") != "Succeeded"]
         not_ready = [_meta(p).get("name") for p in pods if not _pod_ready(p)]
         components.append(
             {
@@ -191,6 +192,9 @@ def inventory(
                 "pods": {
                     "total": len(ns_pods),
                     "ready": sum(_pod_ready(p) for p in ns_pods),
+                    "completed": sum(
+                        (p.get("status") or {}).get("phase") == "Succeeded" for p in ns_pods
+                    ),
                     "unmanaged": unmanaged,
                 },
                 "workloads": [_workload_summary(w) for w in workloads.get(ns, [])],
