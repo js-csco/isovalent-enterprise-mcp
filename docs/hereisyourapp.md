@@ -40,7 +40,7 @@ must not answer. From the work VLAN it must.
 git clone https://github.com/js-csco/isovalent-enterprise-mcp.git ~/isovalent-enterprise-mcp
 ```
 
-## 3. Per-cluster objects (before deploying the stack)
+## 3. Per-cluster objects (before deploying)
 
 Over SSH on the VM (you already use `kubectl` there):
 
@@ -97,6 +97,13 @@ Once 5 works:
 ```
 Repeat the check from 5 (must still work from the work VLAN).
 
+## 7. Clients
+
+Claude Code:
+```bash
+claude mcp add --transport http isovalent-hereisyourapp http://10.10.7.83:30810/mcp --header "Authorization: Bearer <token>"
+```
+
 ## Updating later
 
 New release tested on `core`? Then on the VM:
@@ -104,10 +111,3 @@ New release tested on `core`? Then on the VM:
 cd ~/isovalent-enterprise-mcp && ./scripts/deploy.sh v0.3.0 --networkpolicy
 ```
 Roll back the same way with the previous version.
-
-## 7. Clients
-
-Claude Code:
-```bash
-claude mcp add --transport http isovalent-hereisyourapp http://10.10.7.83:30810/mcp --header "Authorization: Bearer <token>"
-```
