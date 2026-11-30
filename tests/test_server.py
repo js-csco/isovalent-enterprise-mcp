@@ -130,3 +130,14 @@ def test_check_permissions_reports_missing(monkeypatch):
     assert "get configmap mcp/hubble-ca-cert (CA for timescape)" in data["missing"]
     assert "get configmap kube-system/hubble-timescape-config" in data["missing"]
     assert data["permissions"]["list pods"] is True
+
+
+def test_platform_status_reports_cluster_name(monkeypatch):
+    cluster = FakeCluster()
+    cluster.configmaps[("kube-system", "cilium-config")] = {"cluster-name": "hereisyourapp"}
+    monkeypatch.setattr(server, "_cluster", cluster)
+    monkeypatch.setattr(server, "_cluster_name", None)
+    monkeypatch.delenv("CLUSTER_NAME", raising=False)
+    assert server.get_platform_status()["cluster_name"] == "hereisyourapp"
+    monkeypatch.setenv("CLUSTER_NAME", "core")
+    assert server.cluster_name() == "core"

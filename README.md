@@ -93,6 +93,24 @@ make it public or create a `ghcr` docker-registry secret in `mcp` and uncomment 
 }
 ```
 
+## Multiple clusters
+
+Run one server per cluster (same image and manifests). Each server only needs its own
+service account and reaches Hubble Relay / Timescape inside its cluster; no credentials
+cross cluster boundaries. In Cursor, add one entry per cluster:
+
+```json
+{
+  "mcpServers": {
+    "isovalent-core": { "url": "http://<core-node-ip>:30810/mcp" },
+    "isovalent-hereisyourapp": { "url": "http://<hereisyourapp-node-ip>:30810/mcp" }
+  }
+}
+```
+
+Per cluster, once: create the `mcp` namespace, deploy the stack, and copy the CA certificate into
+`mcp/hubble-ca-cert` (see below). `/healthz` and `get_platform_status` report the cluster name.
+
 ## Configuration
 
 | Env var | Default | Meaning |
@@ -101,6 +119,7 @@ make it public or create a `ghcr` docker-registry secret in `mcp` and uncomment 
 | `MCP_HOST` / `MCP_PORT` | `0.0.0.0` / `8000` | HTTP bind address |
 | `ENABLE_WRITE_TOOLS` | `false` | Register write tools (none exist yet) |
 | `SYSTEM_NAMESPACES` | kube-system,… | Hidden from `get_inventory` unless `include_system=true` |
+| `CLUSTER_NAME` | Cilium's `cluster-name` | Shown in `/healthz` and `get_platform_status`, to tell clusters apart |
 | `KUBE_CONTEXT` | current context | kubeconfig context when running outside the cluster |
 | `TIMESCAPE_ADDR` / `TIMESCAPE_TLS` | `hubble-timescape.kube-system.svc.cluster.local:443` / `true` | Timescape gRPC |
 | `TIMESCAPE_CA_CONFIGMAP` | `kube-system/hubble-ca-cert,mcp/hubble-ca-cert` | ConfigMap (`namespace/name[:key]`) with the CA, read via the API (RBAC: only this ConfigMap) |

@@ -127,6 +127,23 @@ def get_flow_source(name: str) -> FlowSource:
     return _flow_sources[name]
 
 
+_cluster_name: str | None = None
+
+
+def cluster_name() -> str | None:
+    """Cilium's cluster-name (from cilium-config), so answers from several clusters are not mixed up.
+    CLUSTER_NAME overrides it, e.g. when both clusters still use Cilium's default name."""
+    global _cluster_name
+    if os.getenv("CLUSTER_NAME"):
+        return os.getenv("CLUSTER_NAME")
+    if _cluster_name is None:
+        try:
+            _cluster_name = get_cluster().get_configmap_value("kube-system", "cilium-config", "cluster-name") or ""
+        except Exception:  # informational only
+            return None
+    return _cluster_name or None
+
+
 def get_cluster() -> Cluster:
     """Connect lazily, so the server starts (and can be inspected) without a cluster."""
     global _cluster
@@ -156,7 +173,11 @@ def cluster_tool(fn: Callable[..., Any]) -> Callable[..., Any]:
 def get_platform_status() -> dict:
     """Show which Isovalent components (Cilium agent/operator, Hubble Relay/UI, Tetragon,
     Timescape) run in the cluster, their readiness, node coverage and image versions."""
-    return {"mcp_server": {"version": __version__, "commit": COMMIT}, **inv.platform_status(get_cluster())}
+    return {
+        "cluster_name": cluster_name(),
+        "mcp_server": {"version": __version__, "commit": COMMIT},
+        **inv.platform_status(get_cluster()),
+    }
 
 
 @mcp.tool(annotations=READ_ONLY)
@@ -497,7 +518,9 @@ def generate_cilium_policy(
 
 @mcp.custom_route("/healthz", methods=["GET"])
 async def healthz(_: Request) -> JSONResponse:
-    return JSONResponse({"status": "ok", "version": __version__, "commit": COMMIT})
+    return JSONResponse(
+        {"status": "ok", "version": __version__, "commit": COMMIT, "cluster": cluster_name()}
+    )
 
 
 def main() -> None:

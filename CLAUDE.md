@@ -18,5 +18,7 @@
 - The owner sometimes uses a Windows laptop with Git Bash instead of the Mac.
 - Manifests are deployed as a Portainer stack bound to namespace `mcp`: every namespaced resource
   must live in `mcp` (no Role/RoleBinding in kube-system); cluster-scoped resources are fine.
-- The astronomy shop demo was removed (too much memory); test namespaces vary.
+- Second cluster `hereisyourapp` (many services incl. the OTel astronomy shop): gets its own server
+  instance (one MCP server per cluster), Cursor entries `isovalent-core` / `isovalent-hereisyourapp`.
+- The astronomy shop demo was removed from `core` (too much memory); test namespaces vary.
 - The owner tests from a Mac with `uvx fastmcp call http://10.10.6.70:30810/mcp <tool> key=value`.
