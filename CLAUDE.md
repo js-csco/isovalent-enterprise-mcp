@@ -15,6 +15,12 @@
   `kube-system/hubble-ca-cert` ConfigMap; the CA lives in Secret `kube-system/cilium-ca`. The server reads
   a copy of the public `ca.crt` from ConfigMap `mcp/hubble-ca-cert` (never grant access to the Secret).
   Both flow sources verified working (check_flow_sources ok) on 2026-11-30.
+- Auth is ON in `core` (verified 2026-11-30): token hashes in Secret `mcp/isovalent-mcp-tokens`
+  (key `tokens.yaml`, created by hand via Portainer, not in Git). Test calls need
+  `uvx fastmcp call --auth <token> ...`; without a token the CLI tries OAuth and fails with a 404 (expected).
+  Auth is decided at pod start; token changes later reload without restart.
+- Portainer quirks: Secrets can be hidden in the UI; the most reliable way to create resources by hand
+  is "Create from manifest" -> Web editor. Cilium `cluster-name` in `core` is still `default`.
 - The owner sometimes uses a Windows laptop with Git Bash instead of the Mac.
 - Manifests are deployed as a Portainer stack bound to namespace `mcp`: every namespaced resource
   must live in `mcp` (no Role/RoleBinding in kube-system); cluster-scoped resources are fine.
