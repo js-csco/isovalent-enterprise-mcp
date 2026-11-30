@@ -1,46 +1,44 @@
 # Deploying to `hereisyourapp` (DMZ)
 
 `hereisyourapp` is a k3s VM in the DMZ (VLAN 7, `10.10.7.0/24`), at `10.10.7.83`, reachable from the
-internet on 80/443. Management (SSH, Portainer agent, MCP server) must only be reachable from inside:
+internet on 80/443. It is managed with `kubectl` over SSH and Git (no Portainer: one path less into the
+DMZ). Management (SSH, MCP server) must only be reachable from inside:
 
 | Layer | Protects |
 |---|---|
-| Meraki MX L3 rules | only the work VLAN (`10.10.2.0/24`) and Portainer on `core` (`10.10.6.70`) reach management ports; the DMZ cannot reach internal networks |
+| Meraki MX L3 rules | only the work VLAN (`10.10.2.0/24`, "Users") reaches management ports; the DMZ cannot reach internal networks |
 | Cilium policy (`deploy/k8s/networkpolicy.yaml`) | the MCP pod accepts only `10.10.2.0/24`, even if a firewall rule is wrong |
 | Bearer token (own token per cluster) | nothing works without a valid token, even from the work VLAN |
 
-Connections always go **LAN → DMZ**, never DMZ → LAN (the normal Portainer agent, not the Edge agent).
+Connections always go **LAN → DMZ**, never DMZ → LAN.
 
 > Host firewalls (`ufw`/`iptables`) on the VM are not a reliable layer for NodePorts: Cilium handles
 > NodePort traffic in eBPF before those rules apply. Use the MX and the Cilium policy instead.
 
 ## 1. Meraki MX rules
 
-**Security & SD-WAN → Configure → Firewall → Layer 3 / Outbound rules.** Rules are evaluated top to
-bottom, first match wins; the MX is stateful, so replies to allowed connections are let through.
+The existing rules already implement the design (**Security & SD-WAN → Firewall → Layer 3 outbound rules**,
+first match wins, stateful):
 
-| # | Policy | Protocol | Source | Destination | Dst port | Comment |
-|---|---|---|---|---|---|---|
-| 1 | Allow | TCP | `10.10.2.0/24` | `10.10.7.83/32` | `22,6443,30810` | Mgmt: work VLAN → hereisyourapp |
-| 2 | Allow | TCP | `10.10.6.70/32` | `10.10.7.83/32` | `30778` | Portainer on core → agent |
-| 3 | Allow | TCP | Any | `10.10.7.83/32` | `80,443` | Apps for internal users (optional) |
-| 4 | Deny | Any | Any | `10.10.7.0/24` | Any | Nothing else into the DMZ |
-| 5 | Deny | Any | `10.10.7.0/24` | `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16` | Any | DMZ must not reach internal networks |
+| # | Policy | Source | Destination | Effect |
+|---|---|---|---|---|
+| 1 | Allow | VLAN `Users` | VLANs IoT, Apps, Services, **DMZ**, AI | work VLAN may manage the DMZ |
+| 2 | Deny | Any | `10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16` | everything else between VLANs is blocked, incl. **DMZ → internal** |
+| 3 | Allow | Any | Any | default: internet egress (image pulls, GitHub) |
 
-Internet egress from the DMZ (image pulls, GitHub) stays allowed by the default rule.
-If the DMZ uses an internal DNS server, add an *Allow UDP+TCP 53* to it **above** rule 5.
+Optional hardening: remove DMZ from rule 1 and add, above rule 2,
+*Allow TCP `Users` → `10.10.7.83/32` ports `22,80,443,6443,30810`*.
 
-**Port forwarding** (same page): only `80` and `443` → `10.10.7.83`. Nothing for 22, 6443, 30778 or 30810.
+**Port forwarding** (same page): only `80` and `443` → `10.10.7.83`. Nothing for 22, 6443 or 30810.
 
 Check from a device **outside** the work VLAN (e.g. phone on guest Wi-Fi): `http://10.10.7.83:30810/healthz`
 must not answer. From the work VLAN it must.
 
-## 2. Portainer agent
+## 2. Clone the repository on the VM
 
-1. Portainer (on `core`) → **Environments → Add environment → Kubernetes → Agent**. Pick the
-   **NodePort** variant; Portainer shows a `kubectl apply -f ...` command for your Portainer version.
-2. Run that command on the VM over SSH. The agent listens on NodePort `30778`.
-3. Back in Portainer, enter `10.10.7.83:30778` as the environment address, name it `hereisyourapp`.
+```bash
+git clone https://github.com/js-csco/isovalent-enterprise-mcp.git ~/isovalent-enterprise-mcp
+```
 
 ## 3. Per-cluster objects (before deploying the stack)
 
@@ -72,12 +70,13 @@ Put the printed entry into `tokens.yaml` on the VM (under `tokens:`), then:
 kubectl -n mcp create secret generic isovalent-mcp-tokens --from-file=tokens.yaml=tokens.yaml
 ```
 
-## 4. Deploy the stack
+## 4. Deploy
 
-Portainer → environment `hereisyourapp` → **Create from manifest → Repository**:
-- Repository `https://github.com/js-csco/isovalent-enterprise-mcp`, reference `refs/heads/main`
-- Manifest path `deploy/k8s/rbac.yaml`, additional path `deploy/k8s/deployment.yaml`
-- Namespace `mcp`
+Production runs a **pinned release**, not `main` (see "Releases" in the README):
+```bash
+cd ~/isovalent-enterprise-mcp && ./scripts/deploy.sh v0.2.0
+```
+The script fetches from GitHub itself and reads the manifests of exactly that release; no `git pull` needed.
 
 ## 5. Verify
 
@@ -92,8 +91,19 @@ uvx fastmcp call --auth <token> http://10.10.7.83:30810/mcp check_flow_sources
 
 ## 6. Add the Cilium policy
 
-Once 5 works, add `deploy/k8s/networkpolicy.yaml` as another additional path in the stack and
-redeploy. Repeat the check from 5 (must still work from the work VLAN).
+Once 5 works:
+```bash
+./scripts/deploy.sh v0.2.0 --networkpolicy
+```
+Repeat the check from 5 (must still work from the work VLAN).
+
+## Updating later
+
+New release tested on `core`? Then on the VM:
+```bash
+cd ~/isovalent-enterprise-mcp && ./scripts/deploy.sh v0.3.0 --networkpolicy
+```
+Roll back the same way with the previous version.
 
 ## 7. Clients
 

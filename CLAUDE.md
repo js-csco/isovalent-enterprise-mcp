@@ -6,6 +6,10 @@
 - Every push to `main` builds `ghcr.io/js-csco/isovalent-enterprise-mcp:main` (GitHub Actions, amd64 only, ~2-3 min).
   Restart the pod only after that build is green; `/healthz` shows the running commit.
 
+- Releases: `core` follows `:main`; `hereisyourapp` (production, DMZ) runs pinned tags `vX.Y.Z` deployed
+  with `scripts/deploy.sh <version>` over SSH (no Portainer there). Pushing a release tag is the owner's
+  decision: propose it, don't push tags unasked.
+
 ## Lab
 - Cluster `core`, single node, k3s, managed with Portainer. MCP server in namespace `mcp`,
   NodePort 30810 (`http://10.10.6.70:30810/mcp`). Next MCP servers: 30811, 30812, ...
@@ -26,8 +30,8 @@
   must live in `mcp` (no Role/RoleBinding in kube-system); cluster-scoped resources are fine.
 - Second cluster `hereisyourapp` (many services incl. the OTel astronomy shop): k3s VM `10.10.7.83` in the
   DMZ (VLAN 7, `10.10.7.0/24`), internet-facing on 80/443, managed via `kubectl` over SSH. Gets its own
-  server instance (one MCP server per cluster). Firewall: Meraki MX; management only from the work VLAN
-  `10.10.2.0/24` (and `core` 10.10.6.70 for the Portainer agent); no VPN. Guide: docs/hereisyourapp.md.
+  server instance (one MCP server per cluster). Firewall: Meraki MX ("Users" VLAN may reach the DMZ,
+  everything else between VLANs denied incl. DMZ -> internal); no VPN, no Portainer. Guide: docs/hereisyourapp.md.
 - Per-cluster settings (e.g. CLUSTER_NAME) go in the optional ConfigMap `mcp/isovalent-mcp-settings`,
   never in Git (both clusters deploy the same manifests).
 - The astronomy shop demo was removed from `core` (too much memory); test namespaces vary.

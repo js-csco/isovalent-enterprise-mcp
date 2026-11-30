@@ -44,8 +44,10 @@ READ_ONLY = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": T
 
 settings = Settings.from_env()
 COMMIT = os.getenv("ISOVALENT_MCP_COMMIT", "dev")[:12]
+# What was built: a release tag (v0.2.0) or a branch name (main). Falls back to the package version.
+RELEASE = os.getenv("ISOVALENT_MCP_VERSION") or __version__
 auth_provider = build_auth(settings.auth_mode, settings.tokens_file)
-mcp = FastMCP("isovalent-enterprise", instructions=INSTRUCTIONS, version=__version__, auth=auth_provider)
+mcp = FastMCP("isovalent-enterprise", instructions=INSTRUCTIONS, version=RELEASE, auth=auth_provider)
 
 _cluster: Cluster | None = None
 _flow_sources: dict[str, FlowSource] = {}
@@ -177,7 +179,7 @@ def get_platform_status() -> dict:
     Timescape) run in the cluster, their readiness, node coverage and image versions."""
     return {
         "cluster_name": cluster_name(),
-        "mcp_server": {"version": __version__, "commit": COMMIT},
+        "mcp_server": {"version": RELEASE, "commit": COMMIT},
         **inv.platform_status(get_cluster()),
     }
 
@@ -523,7 +525,7 @@ async def healthz(_: Request) -> JSONResponse:
     return JSONResponse(
         {
             "status": "ok",
-            "version": __version__,
+            "version": RELEASE,
             "commit": COMMIT,
             "cluster": cluster_name(),
             "auth": "on" if auth_provider else "off",

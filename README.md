@@ -132,6 +132,22 @@ and shows `"auth": "on"`.
 Revoke a token by removing its entry. `MCP_AUTH=required` (instead of `auto`) rejects everything
 if the Secret is missing, instead of running without auth.
 
+## Releases
+
+| Cluster | Runs | Updates |
+|---|---|---|
+| `core` (test/staging) | `:main` | every push to `main`; restart the pod to pick it up |
+| `hereisyourapp` (production) | a pinned release, e.g. `:v0.2.0` | only when you decide: `./scripts/deploy.sh v0.3.0` |
+
+A release is a Git tag `vX.Y.Z` on `main`; pushing it builds the image `:vX.Y.Z`. `/healthz` shows the
+running version and commit. `scripts/deploy.sh <version|main> [--networkpolicy]` deploys with `kubectl`
+(reads the manifests of that version straight from Git, so no `git pull` is needed).
+
+What needs what:
+- **Code changes** reach a cluster through the image: restart the pod (`:main`) or deploy a new release.
+- **Manifest changes** (`deploy/k8s/*.yaml`) need `kubectl apply` (`deploy.sh` does it) or Portainer's
+  "Pull and redeploy".
+
 ## Multiple clusters
 
 Run one server per cluster (same image and manifests). Each server only needs its own
