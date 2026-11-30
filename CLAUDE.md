@@ -11,8 +11,10 @@
   NodePort 30810 (`http://10.10.6.70:30810/mcp`). Next MCP servers: 30811, 30812, ...
 - Isovalent Enterprise 1.19 (Cilium, Hubble Relay, Timescape Lite, Tetragon), all in `kube-system`.
 - Hubble Relay: plaintext on `hubble-relay.kube-system:80`. Timescape: TLS on
-  `hubble-timescape.kube-system:443`, cert issued by "Cilium CA" (no mTLS); the server reads the CA from
-  ConfigMap `kube-system/hubble-ca-cert`.
+  `hubble-timescape.kube-system:443`, cert issued by "Cilium CA" (no mTLS). This install has no
+  `kube-system/hubble-ca-cert` ConfigMap; the CA lives in Secret `kube-system/cilium-ca`. The server reads
+  a copy of the public `ca.crt` from ConfigMap `mcp/hubble-ca-cert` (never grant access to the Secret).
+- The owner sometimes uses a Windows laptop with Git Bash instead of the Mac.
 - Manifests are deployed as a Portainer stack bound to namespace `mcp`: every namespaced resource
   must live in `mcp` (no Role/RoleBinding in kube-system); cluster-scoped resources are fine.
 - The astronomy shop demo was removed (too much memory); test namespaces vary.

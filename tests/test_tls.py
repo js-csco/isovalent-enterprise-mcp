@@ -183,8 +183,21 @@ def test_missing_ca_configmap_explains_fix(monkeypatch):
 
     monkeypatch.setattr(server, "_cluster", FakeCluster())
     ep = Endpoint("timescape", "x:443", tls=True, ca_configmap="kube-system/hubble-ca-cert")
-    with pytest.raises(FlowSourceError, match="create configmap"):
+    with pytest.raises(FlowSourceError, match="kube-system/cilium-ca"):
         server.with_ca(ep)
+
+
+def test_ca_falls_back_to_copy_in_mcp(monkeypatch):
+    from isovalent_mcp.hubble.client import Endpoint
+
+    from fake_cluster import FakeCluster
+
+    cluster = FakeCluster()
+    cluster.configmaps[("mcp", "hubble-ca-cert")] = {"ca.crt": "PEM"}
+    monkeypatch.setattr(server, "_cluster", cluster)
+    ep = Endpoint("timescape", "x:443", tls=True,
+                  ca_configmap="kube-system/hubble-ca-cert, mcp/hubble-ca-cert")
+    assert server.with_ca(ep).ca_pem == b"PEM"
 
 
 def test_forbidden_ca_configmap_points_at_rbac(tls_server, monkeypatch):
@@ -204,5 +217,5 @@ def test_forbidden_ca_configmap_points_at_rbac(tls_server, monkeypatch):
                 timescape_ca_configmap="kube-system/hubble-ca-cert", relay_addr="127.0.0.1:1"),
     )
     steps = " ".join(server.check_flow_sources()["timescape"]["next_steps"])
-    assert "rbac.yaml" in steps and "kubectl auth can-i" in steps
+    assert "rbac.yaml" in steps and "check_permissions" in steps
     assert "TIMESCAPE_TLS=true" not in steps  # already set, so not repeated

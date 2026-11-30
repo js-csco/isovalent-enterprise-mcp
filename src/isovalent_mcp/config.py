@@ -44,7 +44,7 @@ class Settings:
     timescape_ca_file: str | None = None
     timescape_server_name: str | None = None
     timescape_cert_file: str | None = None
-    timescape_ca_configmap: str | None = "kube-system/hubble-ca-cert"
+    timescape_ca_configmap: str | None = "kube-system/hubble-ca-cert,mcp/hubble-ca-cert"
     timescape_key_file: str | None = None
     # Limits for flow queries.
     flow_query_timeout: float = 30.0

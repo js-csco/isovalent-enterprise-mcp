@@ -38,10 +38,12 @@ spec:
               value: "hubble-timescape.kube-system.svc.cluster.local:443"
             - name: TIMESCAPE_TLS
               value: "true"
-            # Timescape's certificate is issued by the Cilium CA, which Cilium publishes
-            # as this ConfigMap. The server reads it via the API (see rbac.yaml).
+            # Timescape's certificate is issued by the Cilium CA. The server reads the CA
+            # certificate via the API from the first ConfigMap that exists (see rbac.yaml).
+            # If Cilium doesn't publish kube-system/hubble-ca-cert, copy ca.crt from the
+            # Secret kube-system/cilium-ca into ConfigMap mcp/hubble-ca-cert (README).
             - name: TIMESCAPE_CA_CONFIGMAP
-              value: "kube-system/hubble-ca-cert"
+              value: "kube-system/hubble-ca-cert,mcp/hubble-ca-cert"
             - name: HUBBLE_RELAY_ADDR
               value: "hubble-relay.kube-system.svc.cluster.local:80"
             - name: HUBBLE_RELAY_TLS

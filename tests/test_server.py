@@ -123,5 +123,8 @@ def test_check_permissions_reports_missing(monkeypatch):
 
     data = run(go()).structured_content
     assert data["all_granted"] is False
-    assert data["missing"] == ["get configmap kube-system/hubble-ca-cert (CA for timescape)"]
+    assert data["missing"] == [
+        "get configmap kube-system/hubble-ca-cert (CA for timescape)",
+        "get configmap mcp/hubble-ca-cert (CA for timescape)",
+    ]
     assert data["permissions"]["list pods"] is True

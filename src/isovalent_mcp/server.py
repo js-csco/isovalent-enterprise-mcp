@@ -71,28 +71,35 @@ def flow_endpoints() -> dict[str, Endpoint]:
 
 
 def with_ca(ep: Endpoint) -> Endpoint:
-    """Load the CA certificate from a ConfigMap ("namespace/name[:key]") via the Kubernetes API.
+    """Load the CA certificate from a ConfigMap via the Kubernetes API.
 
-    Cilium publishes its CA as the ConfigMap kube-system/hubble-ca-cert. Reading it at
-    runtime avoids copying certificates between namespaces and follows CA rotation."""
+    ca_configmap is a comma-separated list of "namespace/name[:key]"; the first one that
+    exists wins. Default: kube-system/hubble-ca-cert (published by some Cilium installs),
+    then mcp/hubble-ca-cert (a copy of the public CA certificate next to this server).
+    RBAC only allows ConfigMaps named hubble-ca-cert, so copies must use that name."""
     if not ep.tls or not ep.ca_configmap or ep.ca_file or ep.ca_pem:
         return ep
-    ref, _, key = ep.ca_configmap.partition(":")
-    namespace, _, name = ref.partition("/")
-    if not namespace or not name:
-        raise FlowSourceError(f"{ep.name}: CA ConfigMap must look like 'namespace/name[:key]', got '{ep.ca_configmap}'.")
-    key = key or "ca.crt"
-    try:
-        pem = get_cluster().get_configmap_value(namespace, name, key)
-    except ClusterError as exc:
-        raise FlowSourceError(f"{ep.name}: cannot read CA ConfigMap {ref}: {exc}") from exc
-    if not pem:
-        raise FlowSourceError(
-            f"{ep.name}: CA ConfigMap {ref} (key {key}) not found. Create one in any namespace the "
-            f"server may read, e.g. 'kubectl -n mcp create configmap timescape-ca --from-file=ca.crt', "
-            f"and point {_ENV_PREFIX[ep.name]}_CA_CONFIGMAP at it."
-        )
-    return replace(ep, ca_pem=pem.encode())
+    tried = []
+    for item in (x.strip() for x in ep.ca_configmap.split(",") if x.strip()):
+        ref, _, key = item.partition(":")
+        namespace, _, name = ref.partition("/")
+        if not namespace or not name:
+            raise FlowSourceError(
+                f"{ep.name}: CA ConfigMap must look like 'namespace/name[:key]', got '{item}'."
+            )
+        key = key or "ca.crt"
+        try:
+            pem = get_cluster().get_configmap_value(namespace, name, key)
+        except ClusterError as exc:
+            raise FlowSourceError(f"{ep.name}: cannot read CA ConfigMap {ref}: {exc}") from exc
+        if pem:
+            return replace(ep, ca_pem=pem.encode())
+        tried.append(f"{ref} (key {key})")
+    raise FlowSourceError(
+        f"{ep.name}: CA ConfigMap not found, tried: {', '.join(tried)}. Copy the public CA "
+        "certificate (key ca.crt of the Secret kube-system/cilium-ca, never ca.key) into a "
+        "ConfigMap named hubble-ca-cert with key ca.crt in namespace mcp."
+    )
 
 
 def get_flow_source(name: str) -> FlowSource:
@@ -281,8 +288,9 @@ def check_permissions() -> dict:
     checks = list(REQUIRED_PERMISSIONS)
     for ep in flow_endpoints().values():
         if ep.tls and ep.ca_configmap:
-            ns, _, name = ep.ca_configmap.partition(":")[0].partition("/")
-            checks.append((f"get configmap {ns}/{name} (CA for {ep.name})", "get", "configmaps", "", ns, name))
+            for item in (x.strip() for x in ep.ca_configmap.split(",") if x.strip()):
+                ns, _, name = item.partition(":")[0].partition("/")
+                checks.append((f"get configmap {ns}/{name} (CA for {ep.name})", "get", "configmaps", "", ns, name))
     results = {desc: cluster.can_i(verb, res, group, ns, name) for desc, verb, res, group, ns, name in checks}
     missing = [d for d, ok in results.items() if not ok]
     return {
@@ -305,13 +313,10 @@ def _tls_advice(name: str, ep: Endpoint, cert: dict, error: str = "") -> list[st
     if not ep.tls:
         steps.append(f"The server uses TLS: set {env}_TLS=true.")
     if "CA ConfigMap" in error and "Forbidden" in error:
-        ns_name = (ep.ca_configmap or "").partition(":")[0]
         steps.append(
-            f"The CA ConfigMap {ns_name} is configured, but the service account may not read it. "
-            "Re-apply deploy/k8s/rbac.yaml: the ClusterRole isovalent-mcp-read needs "
-            f"'get' on configmaps named '{ns_name.partition('/')[2]}'. Check with: kubectl auth can-i get "
-            f"configmap/{ns_name.partition('/')[2]} -n {ns_name.partition('/')[0]} "
-            "--as=system:serviceaccount:mcp:isovalent-mcp, or run the check_permissions tool."
+            "A CA ConfigMap is configured, but the service account may not read it. Re-apply "
+            "deploy/k8s/rbac.yaml (the ClusterRole isovalent-mcp-read allows 'get' on ConfigMaps "
+            "named hubble-ca-cert) and confirm with the check_permissions tool."
         )
     elif "CA ConfigMap" in error:
         steps.append(error.partition(": ")[2] or error)

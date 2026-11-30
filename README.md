@@ -100,11 +100,27 @@ make it public or create a `ghcr` docker-registry secret in `mcp` and uncomment 
 | `SYSTEM_NAMESPACES` | kube-system,… | Hidden from `get_inventory` unless `include_system=true` |
 | `KUBE_CONTEXT` | current context | kubeconfig context when running outside the cluster |
 | `TIMESCAPE_ADDR` / `TIMESCAPE_TLS` | `hubble-timescape.kube-system.svc.cluster.local:443` / `true` | Timescape gRPC |
-| `TIMESCAPE_CA_CONFIGMAP` | `kube-system/hubble-ca-cert` | ConfigMap (`namespace/name[:key]`) with the CA, read via the API (RBAC: only this ConfigMap) |
+| `TIMESCAPE_CA_CONFIGMAP` | `kube-system/hubble-ca-cert,mcp/hubble-ca-cert` | ConfigMap (`namespace/name[:key]`) with the CA, read via the API (RBAC: only this ConfigMap) |
 | `HUBBLE_RELAY_ADDR` / `HUBBLE_RELAY_TLS` | `hubble-relay.kube-system.svc.cluster.local:80` / `false` | Hubble Relay gRPC |
 | `*_CA_FILE` / `*_SERVER_NAME` | unset | CA file and TLS name override when TLS is on |
 | `*_CLIENT_CERT_FILE` / `*_CLIENT_KEY_FILE` | unset | Client certificate for mTLS |
 | `FLOW_QUERY_TIMEOUT` / `MAX_FLOWS` | `30` / `50000` | Limits per flow query |
+
+## Timescape CA certificate
+
+Timescape's TLS certificate is issued by the Cilium CA. The server reads the CA certificate
+via the Kubernetes API from the first ConfigMap in `TIMESCAPE_CA_CONFIGMAP` that exists.
+If your Cilium install does not publish `kube-system/hubble-ca-cert`, copy the **public**
+certificate once into `mcp`:
+
+```bash
+kubectl -n kube-system get secret cilium-ca -o jsonpath='{.data.ca\.crt}' | base64 -d > ca.crt
+kubectl -n mcp create configmap hubble-ca-cert --from-file=ca.crt
+```
+
+Copy only `ca.crt`, never `ca.key`. The ConfigMap must be named `hubble-ca-cert`: the RBAC rule
+allows reading ConfigMaps of exactly that name and nothing else. Repeat the copy when the
+Cilium CA is rotated.
 
 ## Hubble API stubs
 
