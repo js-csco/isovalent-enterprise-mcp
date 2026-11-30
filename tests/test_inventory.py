@@ -65,3 +65,9 @@ def test_policies_handles_missing_crds():
 def test_policies_rejects_unknown_kind():
     with pytest.raises(ValueError):
         inv.policies(FakeCluster(), kinds=["Bogus"])
+
+
+def test_platform_status_includes_nodes():
+    (node,) = inv.platform_status(FakeCluster())["nodes"]
+    assert node["architecture"] == "amd64" and node["ready"] is True
+    assert node["roles"] == ["control-plane"] and node["kernel"].startswith("6.8")

@@ -35,6 +35,7 @@ def test_tools_are_listed_read_only():
         "get_communication_summary",
         "check_flow_sources",
         "check_permissions",
+        "get_observability_config",
     }
     for t in tools.values():
         assert t.annotations.read_only_hint is True
@@ -123,8 +124,7 @@ def test_check_permissions_reports_missing(monkeypatch):
 
     data = run(go()).structured_content
     assert data["all_granted"] is False
-    assert data["missing"] == [
-        "get configmap kube-system/hubble-ca-cert (CA for timescape)",
-        "get configmap mcp/hubble-ca-cert (CA for timescape)",
-    ]
+    assert all(m.startswith("get configmap") for m in data["missing"])
+    assert "get configmap mcp/hubble-ca-cert (CA for timescape)" in data["missing"]
+    assert "get configmap kube-system/hubble-timescape-config" in data["missing"]
     assert data["permissions"]["list pods"] is True

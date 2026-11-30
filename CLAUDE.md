@@ -3,7 +3,7 @@
 ## Workflow
 - The owner wants finished changes merged into `main` directly (no pull request needed):
   run `pytest -q`, commit on the working branch, then fast-forward `main` (`git push origin HEAD:main`).
-- Every push to `main` builds `ghcr.io/js-csco/isovalent-enterprise-mcp:main` (GitHub Actions, ~7 min).
+- Every push to `main` builds `ghcr.io/js-csco/isovalent-enterprise-mcp:main` (GitHub Actions, amd64 only, ~2-3 min).
   Restart the pod only after that build is green; `/healthz` shows the running commit.
 
 ## Lab

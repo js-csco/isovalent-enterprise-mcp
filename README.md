@@ -35,6 +35,7 @@ Design rules:
 | `list_policies` | read | CiliumNetworkPolicy, CiliumClusterwideNetworkPolicy, NetworkPolicy, TracingPolicy(Namespaced) |
 | `get_communication_summary` | read | Who talks to whom: flows aggregated per workload pair, protocol, port and verdict; drops, external destinations, DNS names |
 | `check_flow_sources` | read | Connectivity / TLS diagnosis for Timescape and Hubble Relay |
+| `get_observability_config` | read | Hubble export settings, Relay and Timescape config (credentials redacted), policy enforcement / audit mode |
 | `check_permissions` | read | Which RBAC permissions the service account has (like `kubectl auth can-i`) |
 
 ### How flows are counted
@@ -64,7 +65,7 @@ Choose transport **Streamable HTTP** and URL `http://<node-ip>:30810/mcp` (or `h
 
 ## Deploy to the lab cluster
 
-The GitHub Action tests the code and pushes a multi-arch image to
+The GitHub Action tests the code and pushes an amd64 image to
 `ghcr.io/js-csco/isovalent-enterprise-mcp:<branch>` (branch slashes become dashes,
 e.g. `claude-gallant-planck-8z9its`). Set that tag in `deploy/k8s/deployment.yaml` until it's merged to `main`.
 

@@ -30,6 +30,8 @@ class ClusterError(RuntimeError):
 
 class Cluster(Protocol):
     def list_namespaces(self) -> list[Obj]: ...
+    def list_nodes(self) -> list[Obj]: ...
+    def get_configmap(self, namespace: str, name: str) -> dict[str, str] | None: ...
     def list_pods(self, namespace: str | None = None) -> list[Obj]: ...
     def list_workloads(self, namespace: str | None = None) -> list[Obj]: ...
     def list_services(self, namespace: str | None = None) -> list[Obj]: ...
@@ -83,6 +85,12 @@ class KubeCluster:
         except ApiException as exc:
             raise _explain(exc, "namespaces") from exc
 
+    def list_nodes(self) -> list[Obj]:
+        try:
+            return self._items(self._core.list_node())
+        except ApiException as exc:
+            raise _explain(exc, "nodes") from exc
+
     def list_pods(self, namespace: str | None = None) -> list[Obj]:
         return self._list(
             "pods",
@@ -133,15 +141,19 @@ class KubeCluster:
             raise _explain(exc, plural) from exc
         return result.get("items", [])
 
-    def get_configmap_value(self, namespace: str, name: str, key: str) -> str | None:
-        """One key of a ConfigMap, or None if the ConfigMap or key does not exist."""
+    def get_configmap(self, namespace: str, name: str) -> dict[str, str] | None:
+        """All data of a ConfigMap, or None if it does not exist."""
         try:
             cm = self._core.read_namespaced_config_map(name, namespace)
         except ApiException as exc:
             if exc.status == 404:
                 return None
             raise _explain(exc, f"configmap {namespace}/{name}") from exc
-        return (cm.data or {}).get(key)
+        return dict(cm.data or {})
+
+    def get_configmap_value(self, namespace: str, name: str, key: str) -> str | None:
+        """One key of a ConfigMap, or None if the ConfigMap or key does not exist."""
+        return (self.get_configmap(namespace, name) or {}).get(key)
 
     def can_i(self, verb: str, resource: str, group: str = "", namespace: str | None = None,
               name: str | None = None) -> bool:

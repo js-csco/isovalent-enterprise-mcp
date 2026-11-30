@@ -20,12 +20,15 @@ rules:
   - apiGroups: ["networking.k8s.io"]
     resources: ["networkpolicies"]
     verbs: ["get", "list"]
-  # Cilium's public CA certificate, needed to verify Timescape's TLS certificate.
-  # Only ConfigMaps with exactly this name (no Secrets). Cluster-scoped on purpose:
+  # Only ConfigMaps with exactly these names (no Secrets). Cluster-scoped on purpose:
   # Portainer stacks cannot create a Role in kube-system.
+  #   hubble-ca-cert:           Cilium's public CA, to verify Timescape's TLS certificate
+  #   cilium-config,
+  #   hubble-relay-config,
+  #   hubble-timescape-config:  get_observability_config (credentials are redacted)
   - apiGroups: [""]
     resources: ["configmaps"]
-    resourceNames: ["hubble-ca-cert"]
+    resourceNames: ["hubble-ca-cert", "cilium-config", "hubble-relay-config", "hubble-timescape-config"]
     verbs: ["get"]
   - apiGroups: ["cilium.io"]
     resources:

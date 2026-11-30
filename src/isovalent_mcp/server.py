@@ -22,6 +22,7 @@ from .hubble.tlsprobe import probe_tls
 from .k8s import Cluster, ClusterError, KubeCluster
 from .tools import flows as fl
 from .tools import inventory as inv
+from .tools import obsconfig
 
 log = logging.getLogger("isovalent_mcp")
 
@@ -290,6 +291,10 @@ REQUIRED_PERMISSIONS = [
     ("list ciliumclusterwidenetworkpolicies", "list", "ciliumclusterwidenetworkpolicies", "cilium.io", None, None),
     ("list tracingpolicies", "list", "tracingpolicies", "cilium.io", None, None),
     ("list tracingpoliciesnamespaced", "list", "tracingpoliciesnamespaced", "cilium.io", None, None),
+    ("list nodes", "list", "nodes", "", None, None),
+] + [
+    (f"get configmap {ns}/{name}", "get", "configmaps", "", ns, name)
+    for ns, name in obsconfig.CONFIGMAPS.values()
 ]
 
 
@@ -396,6 +401,17 @@ def check_flow_sources() -> dict:
                     entry["next_steps"] = advice
         report[name] = entry
     return report
+
+
+@mcp.tool(annotations=READ_ONLY)
+@cluster_tool
+def get_observability_config() -> dict:
+    """How flow observability and policy enforcement are configured: Hubble settings and
+    flow export filters from cilium-config, Hubble Relay settings, and Timescape's config
+    (what it ingests, keeps and for how long). Also shows the policy enforcement mode and
+    whether policy audit mode is on. Use it to explain why Timescape holds fewer flows than
+    Relay, or before proposing policies. Credentials are redacted."""
+    return obsconfig.observability_config(get_cluster())
 
 
 @mcp.custom_route("/healthz", methods=["GET"])

@@ -96,7 +96,29 @@ def platform_status(cluster: Cluster) -> Obj:
         )
         if not present
     ]
-    return {"components": components, "not_found": missing}
+    return {"nodes": nodes_summary(cluster), "components": components, "not_found": missing}
+
+
+def nodes_summary(cluster: Cluster) -> list[Obj]:
+    """Architecture, OS and kernel per node (the kernel matters for Tetragon/eBPF features)."""
+    out = []
+    for node in cluster.list_nodes():
+        info = (node.get("status") or {}).get("nodeInfo") or {}
+        conditions = {c.get("type"): c.get("status") for c in (node.get("status") or {}).get("conditions") or []}
+        labels = _meta(node).get("labels") or {}
+        out.append(
+            {
+                "name": _meta(node).get("name"),
+                "ready": conditions.get("Ready") == "True",
+                "roles": sorted(k.rpartition("/")[2] for k in labels if k.startswith("node-role.kubernetes.io/")),
+                "architecture": info.get("architecture"),
+                "os_image": info.get("osImage"),
+                "kernel": info.get("kernelVersion"),
+                "kubelet": info.get("kubeletVersion"),
+                "container_runtime": info.get("containerRuntimeVersion"),
+            }
+        )
+    return out
 
 
 # --------------------------------------------------------------------------- #

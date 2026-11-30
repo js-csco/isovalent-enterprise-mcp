@@ -105,6 +105,23 @@ class FakeCluster:
     def _filter(self, objs, namespace):
         return [o for o in objs if namespace is None or o["metadata"].get("namespace") == namespace]
 
+    def list_nodes(self):
+        return [
+            {
+                "metadata": {"name": "core", "labels": {"node-role.kubernetes.io/control-plane": "true"}},
+                "status": {
+                    "nodeInfo": {"architecture": "amd64", "kernelVersion": "6.8.0-50-generic",
+                                 "osImage": "Ubuntu 24.04.1 LTS", "kubeletVersion": "v1.33.5+k3s1",
+                                 "containerRuntimeVersion": "containerd://2.1.4-k3s1"},
+                    "conditions": [{"type": "Ready", "status": "True"}],
+                },
+            }
+        ]
+
+    def get_configmap(self, namespace, name):
+        data = self.configmaps.get((namespace, name))
+        return dict(data) if data is not None else None
+
     def list_namespaces(self):
         return [{"metadata": {"name": n}} for n in self.namespaces]
 
@@ -126,7 +143,7 @@ class FakeCluster:
         return self._filter(self.crds[kind], namespace)
 
     def get_configmap_value(self, namespace, name, key):
-        return self.configmaps.get((namespace, name), {}).get(key)
+        return (self.get_configmap(namespace, name) or {}).get(key)
 
     def can_i(self, verb, resource, group="", namespace=None, name=None):
         return resource not in self.denied
