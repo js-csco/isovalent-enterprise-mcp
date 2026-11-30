@@ -70,6 +70,15 @@ def flow_endpoints() -> dict[str, Endpoint]:
     }
 
 
+def own_namespace() -> str:
+    """Namespace this pod runs in (from the service account mount), default 'mcp'."""
+    try:
+        with open("/var/run/secrets/kubernetes.io/serviceaccount/namespace") as fh:
+            return fh.read().strip() or "mcp"
+    except OSError:
+        return "mcp"
+
+
 def with_ca(ep: Endpoint) -> Endpoint:
     """Load the CA certificate from a ConfigMap via the Kubernetes API.
 
@@ -77,10 +86,16 @@ def with_ca(ep: Endpoint) -> Endpoint:
     exists wins. Default: kube-system/hubble-ca-cert (published by some Cilium installs),
     then mcp/hubble-ca-cert (a copy of the public CA certificate next to this server).
     RBAC only allows ConfigMaps named hubble-ca-cert, so copies must use that name."""
-    if not ep.tls or not ep.ca_configmap or ep.ca_file or ep.ca_pem:
+    if not ep.tls or ep.ca_file or ep.ca_pem:
         return ep
+    items = [x.strip() for x in (ep.ca_configmap or "").split(",") if x.strip()]
+    # Always fall back to a copy in the server's own namespace, so the CA works even
+    # when the deployment's env var is older than this code.
+    own = f"{own_namespace()}/hubble-ca-cert"
+    if not any(i.partition(":")[0] == own for i in items):
+        items.append(own)
     tried = []
-    for item in (x.strip() for x in ep.ca_configmap.split(",") if x.strip()):
+    for item in items:
         ref, _, key = item.partition(":")
         namespace, _, name = ref.partition("/")
         if not namespace or not name:
@@ -287,8 +302,12 @@ def check_permissions() -> dict:
     cluster = get_cluster()
     checks = list(REQUIRED_PERMISSIONS)
     for ep in flow_endpoints().values():
-        if ep.tls and ep.ca_configmap:
-            for item in (x.strip() for x in ep.ca_configmap.split(",") if x.strip()):
+        if ep.tls and not ep.ca_file:
+            items = [x.strip() for x in (ep.ca_configmap or "").split(",") if x.strip()]
+            own = f"{own_namespace()}/hubble-ca-cert"
+            if not any(i.partition(":")[0] == own for i in items):
+                items.append(own)
+            for item in items:
                 ns, _, name = item.partition(":")[0].partition("/")
                 checks.append((f"get configmap {ns}/{name} (CA for {ep.name})", "get", "configmaps", "", ns, name))
     results = {desc: cluster.can_i(verb, res, group, ns, name) for desc, verb, res, group, ns, name in checks}

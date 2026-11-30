@@ -219,3 +219,16 @@ def test_forbidden_ca_configmap_points_at_rbac(tls_server, monkeypatch):
     steps = " ".join(server.check_flow_sources()["timescape"]["next_steps"])
     assert "rbac.yaml" in steps and "check_permissions" in steps
     assert "TIMESCAPE_TLS=true" not in steps  # already set, so not repeated
+
+
+def test_ca_found_in_own_namespace_even_if_env_is_old(monkeypatch):
+    """Deployment env still says only kube-system/hubble-ca-cert (old manifest)."""
+    from isovalent_mcp.hubble.client import Endpoint
+
+    from fake_cluster import FakeCluster
+
+    cluster = FakeCluster()
+    cluster.configmaps[("mcp", "hubble-ca-cert")] = {"ca.crt": "PEM"}
+    monkeypatch.setattr(server, "_cluster", cluster)
+    ep = Endpoint("timescape", "x:443", tls=True, ca_configmap="kube-system/hubble-ca-cert")
+    assert server.with_ca(ep).ca_pem == b"PEM"
