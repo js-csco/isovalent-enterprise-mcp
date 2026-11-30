@@ -16,7 +16,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from . import __version__
-from .auth import build_auth
+from .auth import auth_diagnosis, build_auth
 from .config import Settings
 from .hubble.client import Endpoint, FlowSource, FlowSourceError, HubbleClient
 from .hubble.tlsprobe import probe_tls
@@ -527,6 +527,7 @@ async def healthz(_: Request) -> JSONResponse:
             "commit": COMMIT,
             "cluster": cluster_name(),
             "auth": "on" if auth_provider else "off",
+            "auth_detail": auth_diagnosis(settings.tokens_file, auth_provider is not None),
         }
     )
 

@@ -148,3 +148,18 @@ def test_parse_and_normalize():
         {"name": "bad", "sha256": "not-a-hash"},
     ]}))
     assert [e.name for e in entries] == ["ok"] and entries[0].expires == dt.date(2030, 1, 1)
+
+
+def test_auth_diagnosis_explains_why_off(tmp_path, monkeypatch):
+    from isovalent_mcp.auth import auth_diagnosis
+
+    path = tmp_path / "tokens" / "tokens.yaml"
+    monkeypatch.delenv("MCP_AUTH", raising=False)
+    assert "was not (re-)applied" in auth_diagnosis(str(path), False)["reason"]
+    monkeypatch.setenv("MCP_AUTH", "auto")
+    assert "nothing mounted" in auth_diagnosis(str(path), False)["reason"]
+    path.parent.mkdir()
+    assert "did not exist when the pod started" in auth_diagnosis(str(path), False)["reason"]
+    (path.parent / "token.yaml").write_text("x")
+    d = auth_diagnosis(str(path), False)
+    assert "must be named 'tokens.yaml'" in d["reason"] and d["mounted_files"] == ["token.yaml"]

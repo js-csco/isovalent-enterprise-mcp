@@ -135,6 +135,27 @@ class HashedTokenVerifier(TokenVerifier):
         return None
 
 
+def auth_diagnosis(path: str, enabled: bool) -> dict:
+    """Why auth is on/off, without revealing any token data (file names only)."""
+    directory = os.path.dirname(path)
+    files = sorted(f for f in os.listdir(directory) if not f.startswith("..")) if os.path.isdir(directory) else []
+    if enabled:
+        reason = "token file found at startup"
+    elif os.environ.get("MCP_AUTH") is None:
+        reason = ("the deployment has no MCP_AUTH env var: deploy/k8s/deployment.yaml was not "
+                  "(re-)applied, so the Secret is not mounted either")
+    elif not os.path.isdir(directory):
+        reason = f"nothing mounted at {directory}: the deployment's tokens volume is missing"
+    elif not files:
+        reason = ("the tokens volume is mounted but empty: Secret mcp/isovalent-mcp-tokens did not "
+                  "exist when the pod started (create it, then restart the pod)")
+    elif os.path.basename(path) not in files:
+        reason = f"the Secret has keys {files}, but the key must be named {os.path.basename(path)!r}"
+    else:
+        reason = "token file exists now but did not at startup: restart the pod"
+    return {"mode": os.environ.get("MCP_AUTH", "(env not set)"), "reason": reason, "mounted_files": files}
+
+
 def build_auth(mode: str, path: str) -> HashedTokenVerifier | None:
     """mode: 'auto' (on if the token file exists), 'required' (always on; no file means
     every request is rejected) or 'disabled'."""
