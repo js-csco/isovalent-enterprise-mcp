@@ -182,3 +182,20 @@ def test_dropped_only_edges_never_become_allow_rules():
     assert any("only ever dropped" in w and "frontend" in w and "valkey-cart" in w for w in out["warnings"])
     frontend = next(d for d in yaml.safe_load_all(out["yaml"]) if d["metadata"]["name"] == "frontend-least-privilege")
     assert "valkey-cart" not in yaml.safe_dump(frontend["spec"]["egress"])
+
+
+def test_shipped_networkpolicy_is_valid():
+    path = pathlib.Path(__file__).parent.parent / "deploy" / "k8s" / "networkpolicy.yaml"
+    (doc,) = list(yaml.safe_load_all(path.read_text()))
+    validate(doc, cnp_schema())
+    assert doc["spec"]["ingress"][0]["fromCIDR"] == ["10.10.2.0/24"]
+
+
+def test_deployment_manifest_settings():
+    path = pathlib.Path(__file__).parent.parent / "deploy" / "k8s" / "deployment.yaml"
+    deploy, svc = list(yaml.safe_load_all(path.read_text()))
+    container = deploy["spec"]["template"]["spec"]["containers"][0]
+    assert container["envFrom"][0]["configMapRef"] == {"name": "isovalent-mcp-settings", "optional": True}
+    assert svc["spec"]["externalTrafficPolicy"] == "Local"
+    # the policy selects the pods the deployment creates
+    assert deploy["spec"]["template"]["metadata"]["labels"]["app.kubernetes.io/name"] == "isovalent-mcp"

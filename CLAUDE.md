@@ -24,7 +24,11 @@
 - The owner sometimes uses a Windows laptop with Git Bash instead of the Mac.
 - Manifests are deployed as a Portainer stack bound to namespace `mcp`: every namespaced resource
   must live in `mcp` (no Role/RoleBinding in kube-system); cluster-scoped resources are fine.
-- Second cluster `hereisyourapp` (many services incl. the OTel astronomy shop): gets its own server
-  instance (one MCP server per cluster), Cursor entries `isovalent-core` / `isovalent-hereisyourapp`.
+- Second cluster `hereisyourapp` (many services incl. the OTel astronomy shop): k3s VM `10.10.7.83` in the
+  DMZ (VLAN 7, `10.10.7.0/24`), internet-facing on 80/443, managed via `kubectl` over SSH. Gets its own
+  server instance (one MCP server per cluster). Firewall: Meraki MX; management only from the work VLAN
+  `10.10.2.0/24` (and `core` 10.10.6.70 for the Portainer agent); no VPN. Guide: docs/hereisyourapp.md.
+- Per-cluster settings (e.g. CLUSTER_NAME) go in the optional ConfigMap `mcp/isovalent-mcp-settings`,
+  never in Git (both clusters deploy the same manifests).
 - The astronomy shop demo was removed from `core` (too much memory); test namespaces vary.
 - The owner tests from a Mac with `uvx fastmcp call http://10.10.6.70:30810/mcp <tool> key=value`.

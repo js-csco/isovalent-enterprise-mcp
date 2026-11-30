@@ -147,8 +147,13 @@ cross cluster boundaries. In Cursor, add one entry per cluster:
 }
 ```
 
-Per cluster, once: create the `mcp` namespace, deploy the stack, and copy the CA certificate into
-`mcp/hubble-ca-cert` (see below). `/healthz` and `get_platform_status` report the cluster name.
+Per cluster, once: create the `mcp` namespace, the ConfigMap `isovalent-mcp-settings` (per-cluster
+env vars such as `CLUSTER_NAME`, optional), the CA copy `mcp/hubble-ca-cert` and the token Secret, then
+deploy the stack. `/healthz` and `get_platform_status` report the cluster name.
+Step-by-step for the DMZ cluster, including Meraki MX rules: [docs/hereisyourapp.md](docs/hereisyourapp.md).
+
+`deploy/k8s/networkpolicy.yaml` (optional) restricts the MCP pod to the work VLAN `10.10.2.0/24`
+with a CiliumNetworkPolicy; the Service uses `externalTrafficPolicy: Local` so the client IP is kept.
 
 ## Configuration
 

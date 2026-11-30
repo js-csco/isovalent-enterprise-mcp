@@ -26,6 +26,12 @@ spec:
           ports:
             - name: http
               containerPort: 8000
+          # Per-cluster settings that are not in Git (e.g. CLUSTER_NAME), from the optional
+          # ConfigMap isovalent-mcp-settings. Entries under env: below take precedence.
+          envFrom:
+            - configMapRef:
+                name: isovalent-mcp-settings
+                optional: true
           env:
             - name: HOME
               value: /tmp
@@ -95,6 +101,9 @@ metadata:
   namespace: mcp
 spec:
   type: NodePort
+  # Keep the client's source IP, so the Cilium policy in networkpolicy.yaml can
+  # allow by CIDR (e.g. only the work VLAN). Fine on single-node clusters.
+  externalTrafficPolicy: Local
   selector:
     app.kubernetes.io/name: isovalent-mcp
   ports:

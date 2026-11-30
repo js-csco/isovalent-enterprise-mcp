@@ -1,0 +1,29 @@
+# Optional second layer behind the firewall: only the work VLAN may reach the MCP server.
+# Deploy it as an additional manifest path in the Portainer stack once the firewall
+# rules are in place. Adjust the CIDR if your management network differs.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: isovalent-mcp-ingress
+  namespace: mcp
+spec:
+  description: "MCP server: ingress only from the work VLAN (10.10.2.0/24) and kubelet health checks"
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: isovalent-mcp
+  ingress:
+    # Clients (Cursor, Claude Code, CLI) in the work VLAN. Requires
+    # externalTrafficPolicy: Local on the Service to keep the client IP.
+    - fromCIDR:
+        - 10.10.2.0/24
+      toPorts:
+        - ports:
+            - port: "8000"
+              protocol: TCP
+    # Liveness/readiness probes from the kubelet on the node.
+    - fromEntities:
+        - host
+      toPorts:
+        - ports:
+            - port: "8000"
+              protocol: TCP
