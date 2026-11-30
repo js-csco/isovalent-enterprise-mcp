@@ -14,6 +14,7 @@
   `hubble-timescape.kube-system:443`, cert issued by "Cilium CA" (no mTLS). This install has no
   `kube-system/hubble-ca-cert` ConfigMap; the CA lives in Secret `kube-system/cilium-ca`. The server reads
   a copy of the public `ca.crt` from ConfigMap `mcp/hubble-ca-cert` (never grant access to the Secret).
+  Both flow sources verified working (check_flow_sources ok) on 2026-11-30.
 - The owner sometimes uses a Windows laptop with Git Bash instead of the Mac.
 - Manifests are deployed as a Portainer stack bound to namespace `mcp`: every namespaced resource
   must live in `mcp` (no Role/RoleBinding in kube-system); cluster-scoped resources are fine.
