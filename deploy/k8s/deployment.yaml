@@ -29,6 +29,12 @@ spec:
           env:
             - name: HOME
               value: /tmp
+            # Bearer-token auth: on as soon as the Secret isovalent-mcp-tokens exists
+            # (see README "Authentication"). Use "required" once tokens are set up.
+            - name: MCP_AUTH
+              value: "auto"
+            - name: MCP_TOKENS_FILE
+              value: /etc/isovalent-mcp/tokens/tokens.yaml
             - name: ENABLE_WRITE_TOOLS
               value: "false"
             # Comma-separated namespaces hidden from get_inventory by default.
@@ -69,9 +75,17 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            - name: tokens
+              mountPath: /etc/isovalent-mcp/tokens
+              readOnly: true
       volumes:
         - name: tmp
           emptyDir: {}
+        # Token hashes, created by hand (not in Git). optional: the pod starts without it.
+        - name: tokens
+          secret:
+            secretName: isovalent-mcp-tokens
+            optional: true
 ---
 # NodePort so Cursor on your laptop can reach http://<node-ip>:30810/mcp
 apiVersion: v1

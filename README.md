@@ -79,7 +79,8 @@ kubectl apply -f deploy/k8s/rbac.yaml -f deploy/k8s/deployment.yaml
 In Portainer you can paste both files into *Create from manifest*. If the GHCR package is private, either
 make it public or create a `ghcr` docker-registry secret in `mcp` and uncomment `imagePullSecrets`.
 
-> ⚠️ The HTTP endpoint has no authentication yet. Keep it on your lab network.
+> ⚠️ Until the token Secret exists (see [Authentication](#authentication)), the endpoint is open.
+> Tokens travel over plain HTTP: keep the endpoint on a trusted network or a VPN.
 
 ### Cursor
 
@@ -92,6 +93,44 @@ make it public or create a `ghcr` docker-registry secret in `mcp` and uncomment 
   }
 }
 ```
+
+## Authentication
+
+Bearer tokens with two scopes, following the OAuth scope model of the MCP authorization spec:
+
+| Scope | Allows |
+|---|---|
+| `read` (`isovalent:read`) | all read-only tools (every request needs it) |
+| `write` (`isovalent:write`, includes read) | tools that change the cluster (e.g. applying policies, later) |
+
+The server stores only SHA-256 **hashes** of tokens, in the Secret `mcp/isovalent-mcp-tokens`
+(key `tokens.yaml`). Changes are picked up without a restart. `/healthz` stays open for probes
+and shows `"auth": "on"`.
+
+1. Generate a token (prints the token once, plus the hash entry):
+   ```bash
+   uvx --from git+https://github.com/js-csco/isovalent-enterprise-mcp isovalent-mcp-token cursor-laptop read --expires 2027-06-30
+   ```
+2. Create the Secret `isovalent-mcp-tokens` in namespace `mcp`, key `tokens.yaml`:
+   ```yaml
+   tokens:
+     - name: cursor-laptop
+       sha256: <hash from step 1>
+       scopes: [read]
+       expires: '2027-06-30'
+   ```
+3. Use the token:
+   ```json
+   { "mcpServers": { "isovalent-core": {
+       "url": "http://10.10.6.70:30810/mcp",
+       "headers": { "Authorization": "Bearer imcp_..." } } } }
+   ```
+   ```bash
+   uvx fastmcp call --auth imcp_... http://10.10.6.70:30810/mcp get_platform_status
+   ```
+
+Revoke a token by removing its entry. `MCP_AUTH=required` (instead of `auto`) rejects everything
+if the Secret is missing, instead of running without auth.
 
 ## Multiple clusters
 
@@ -117,6 +156,7 @@ Per cluster, once: create the `mcp` namespace, deploy the stack, and copy the CA
 |---|---|---|
 | `MCP_TRANSPORT` | `stdio` (`http` in the image) | `stdio` or `http` |
 | `MCP_HOST` / `MCP_PORT` | `0.0.0.0` / `8000` | HTTP bind address |
+| `MCP_AUTH` / `MCP_TOKENS_FILE` | `auto` / `/etc/isovalent-mcp/tokens/tokens.yaml` | Token auth: `auto`, `required` or `disabled` |
 | `ENABLE_WRITE_TOOLS` | `false` | Register write tools (none exist yet) |
 | `SYSTEM_NAMESPACES` | kube-system,… | Hidden from `get_inventory` unless `include_system=true` |
 | `CLUSTER_NAME` | Cilium's `cluster-name` | Shown in `/healthz` and `get_platform_status`, to tell clusters apart |

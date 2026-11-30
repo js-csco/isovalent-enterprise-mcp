@@ -18,6 +18,7 @@ dev = ["pytest>=8", "grpcio-tools>=1.85.4"]
 
 [project.scripts]
 isovalent-mcp = "isovalent_mcp.server:main"
+isovalent-mcp-token = "isovalent_mcp.auth:new_token_cli"
 
 [build-system]
 requires = ["hatchling"]

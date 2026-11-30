@@ -16,6 +16,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from . import __version__
+from .auth import build_auth
 from .config import Settings
 from .hubble.client import Endpoint, FlowSource, FlowSourceError, HubbleClient
 from .hubble.tlsprobe import probe_tls
@@ -43,7 +44,8 @@ READ_ONLY = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": T
 
 settings = Settings.from_env()
 COMMIT = os.getenv("ISOVALENT_MCP_COMMIT", "dev")[:12]
-mcp = FastMCP("isovalent-enterprise", instructions=INSTRUCTIONS, version=__version__)
+auth_provider = build_auth(settings.auth_mode, settings.tokens_file)
+mcp = FastMCP("isovalent-enterprise", instructions=INSTRUCTIONS, version=__version__, auth=auth_provider)
 
 _cluster: Cluster | None = None
 _flow_sources: dict[str, FlowSource] = {}
@@ -519,7 +521,13 @@ def generate_cilium_policy(
 @mcp.custom_route("/healthz", methods=["GET"])
 async def healthz(_: Request) -> JSONResponse:
     return JSONResponse(
-        {"status": "ok", "version": __version__, "commit": COMMIT, "cluster": cluster_name()}
+        {
+            "status": "ok",
+            "version": __version__,
+            "commit": COMMIT,
+            "cluster": cluster_name(),
+            "auth": "on" if auth_provider else "off",
+        }
     )
 
 

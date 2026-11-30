@@ -28,6 +28,9 @@ class Settings:
     port: int = 8000
     # Write tools (apply policies, ...) are registered only when this is true.
     enable_write_tools: bool = False
+    # Bearer-token auth: "auto" (on when the token file exists), "required", "disabled".
+    auth_mode: str = "auto"
+    tokens_file: str = "/etc/isovalent-mcp/tokens/tokens.yaml"
     # Namespaces hidden from the inventory unless include_system=True.
     system_namespaces: tuple[str, ...] = field(default=DEFAULT_SYSTEM_NAMESPACES)
     # Hubble Relay: live flows (short in-memory buffer per node).
@@ -58,6 +61,8 @@ class Settings:
             host=os.getenv("MCP_HOST", "0.0.0.0"),
             port=int(os.getenv("MCP_PORT", "8000")),
             enable_write_tools=_bool(os.getenv("ENABLE_WRITE_TOOLS")),
+            auth_mode=os.getenv("MCP_AUTH", cls.auth_mode),
+            tokens_file=os.getenv("MCP_TOKENS_FILE", cls.tokens_file),
             system_namespaces=(
                 tuple(s.strip() for s in ns.split(",") if s.strip())
                 if ns
