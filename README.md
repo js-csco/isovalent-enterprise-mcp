@@ -134,10 +134,13 @@ if the Secret is missing, instead of running without auth.
 
 ## Releases
 
+The two clusters have different jobs, but run the same MCP server software. On the public-facing
+cluster it should never change by surprise (e.g. after a pod restart), so it runs pinned releases.
+
 | Cluster | Runs | Updates |
 |---|---|---|
-| `core` (test/staging) | `:main` | every push to `main`; restart the pod to pick it up |
-| `hereisyourapp` (production) | a pinned release, e.g. `:v0.2.0` | only when you decide: `./scripts/deploy.sh v0.3.0` |
+| `core` (internal tools; where the MCP server is developed and tried) | `:main` | every push to `main`; restart the pod to pick it up |
+| `hereisyourapp` (public-facing websites and tools) | a pinned release, e.g. `:v0.2.0` | only when you decide, after trying it on `core`: `./scripts/deploy.sh v0.3.0` |
 
 A release is a Git tag `vX.Y.Z` on `main`; pushing it builds the image `:vX.Y.Z`. `/healthz` shows the
 running version and commit. `scripts/deploy.sh <version|main> [--networkpolicy]` deploys with `kubectl`

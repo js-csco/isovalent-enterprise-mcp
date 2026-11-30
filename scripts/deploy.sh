@@ -2,8 +2,8 @@
 # Deploy or update the MCP server with kubectl, without Portainer.
 # Run on a machine with kubectl access to the cluster, inside a clone of this repository:
 #
-#   ./scripts/deploy.sh v0.2.0                     # pinned release (production, e.g. hereisyourapp)
-#   ./scripts/deploy.sh main                       # latest main (test/staging, e.g. core)
+#   ./scripts/deploy.sh v0.2.0                     # pinned release (public-facing cluster, e.g. hereisyourapp)
+#   ./scripts/deploy.sh main                       # latest main (internal tools cluster, e.g. core)
 #   ./scripts/deploy.sh v0.2.0 --networkpolicy     # also apply deploy/k8s/networkpolicy.yaml
 #
 # Manifests are read straight from the fetched Git ref (git show <ref>:<file>), so the

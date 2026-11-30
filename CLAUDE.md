@@ -6,7 +6,9 @@
 - Every push to `main` builds `ghcr.io/js-csco/isovalent-enterprise-mcp:main` (GitHub Actions, amd64 only, ~2-3 min).
   Restart the pod only after that build is green; `/healthz` shows the running commit.
 
-- Releases: `core` follows `:main`; `hereisyourapp` (production, DMZ) runs pinned tags `vX.Y.Z` deployed
+- Clusters have different purposes (not stages): `core` = internal tools (MCP, NetBox, Portainer, homepage,
+  experiments); `hereisyourapp` = public-facing websites and tools.
+- Releases: `core` follows `:main`; `hereisyourapp` (public-facing, DMZ) runs pinned tags `vX.Y.Z` deployed
   with `scripts/deploy.sh <version>` over SSH (no Portainer there). Pushing a release tag is the owner's
   decision: propose it, don't push tags unasked.
 

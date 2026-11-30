@@ -72,7 +72,8 @@ kubectl -n mcp create secret generic isovalent-mcp-tokens --from-file=tokens.yam
 
 ## 4. Deploy
 
-Production runs a **pinned release**, not `main` (see "Releases" in the README):
+This cluster is public-facing, so the MCP server runs a **pinned release**, not `main`
+(see "Releases" in the README); it only changes when you deploy a new version:
 ```bash
 cd ~/isovalent-enterprise-mcp && ./scripts/deploy.sh v0.2.0
 ```
@@ -106,7 +107,7 @@ claude mcp add --transport http isovalent-hereisyourapp http://10.10.7.83:30810/
 
 ## Updating later
 
-New release tested on `core`? Then on the VM:
+New release tried on `core`? Then on the VM:
 ```bash
 cd ~/isovalent-enterprise-mcp && ./scripts/deploy.sh v0.3.0 --networkpolicy
 ```
