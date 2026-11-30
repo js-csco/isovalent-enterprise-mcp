@@ -132,6 +132,10 @@ class HashedTokenVerifier(TokenVerifier):
                 return AccessToken(
                     token=token, client_id=entry.name, scopes=entry.scopes, expires_at=expires_at
                 )
+        # Only a hash prefix is logged: enough to compare with tokens.yaml, useless to an attacker.
+        log.warning(
+            "Rejected unknown token (sha256 starts with %s; compare with tokens.yaml)", digest[:12]
+        )
         return None
 
 
