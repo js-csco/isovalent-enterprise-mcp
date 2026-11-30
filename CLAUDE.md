@@ -10,7 +10,9 @@
   experiments); `hereisyourapp` = public-facing websites and tools.
 - Releases: `core` follows `:main`; `hereisyourapp` (public-facing, DMZ) runs pinned tags `vX.Y.Z` deployed
   with `scripts/deploy.sh <version>` over SSH (no Portainer there). Pushing a release tag is the owner's
-  decision: propose it, don't push tags unasked.
+  decision: propose it, don't push tags unasked. This cloud session cannot push tags (proxy returns 403);
+  the owner creates releases on GitHub (Releases -> Draft a new release -> tag vX.Y.Z on main).
+- Work VLAN "Users" = 10.10.2.0/24 (confirmed); deploy/k8s/networkpolicy.yaml allows exactly this range.
 
 ## Lab
 - Cluster `core`, single node, k3s, managed with Portainer. MCP server in namespace `mcp`,
