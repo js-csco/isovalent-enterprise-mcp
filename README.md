@@ -36,6 +36,8 @@ Design rules:
 | `get_communication_summary` | read | Who talks to whom: flows aggregated per workload pair, protocol, port and verdict; drops, external destinations, DNS names |
 | `check_flow_sources` | read | Connectivity / TLS diagnosis for Timescape and Hubble Relay |
 | `get_observability_config` | read | Hubble export settings, Relay and Timescape config (credentials redacted), policy enforcement / audit mode |
+| `analyze_segmentation` | read | Microsegmentation simulation for a namespace: roles/tiers per workload with evidence, risks, best practices |
+| `generate_cilium_policy` | read | Least-privilege CiliumNetworkPolicy YAML per workload from observed traffic (not applied) |
 | `check_permissions` | read | Which RBAC permissions the service account has (like `kubectl auth can-i`) |
 
 ### How flows are counted
@@ -123,6 +125,17 @@ Copy only `ca.crt`, never `ca.key`. The ConfigMap must be named `hubble-ca-cert`
 allows reading ConfigMaps of exactly that name and nothing else. Repeat the copy when the
 Cilium CA is rotated.
 
+## How policies are generated
+
+- One `CiliumNetworkPolicy` per workload, selected by `app.kubernetes.io/name` (or `app`, `k8s-app`, ...).
+- Only traffic that actually passed (verdict FORWARDED or AUDIT) becomes an allow rule. Flows that were
+  only ever dropped are reported as warnings and never allowed.
+- Peers in other namespaces are matched by namespace + label; internet destinations by DNS name
+  (`toFQDNs`), with DNS to kube-dns allowed through Cilium's DNS proxy; raw IPs become `/32` CIDRs (warning).
+- A direction with no observed traffic is denied entirely (`[{}]`).
+- Generated YAML is validated in the tests against the official Cilium v1.19 CRD schema
+  (`tests/schemas/ciliumnetworkpolicies.yaml`).
+
 ## Hubble API stubs
 
 `proto/` holds the Observer API definitions from `cilium/cilium` (`api/v1`, v1.19.0).
@@ -133,7 +146,7 @@ The generated Python code in `src/isovalent_mcp/hubble/_proto` is committed; reg
 
 1. ✅ Skeleton, inventory, platform status, policy listing
 2. ✅ Communication summary: Hubble Relay / Timescape flows, aggregated per workload pair
-3. Microsegmentation: `analyze_segmentation` (tier inference) → `generate_cilium_policy` → gated `apply_policy`
+3. Microsegmentation: ✅ `analyze_segmentation`, ✅ `generate_cilium_policy`; next: gated `apply_policy` (needs auth first)
 4. Tetragon: `generate_tracing_policy` from a watchlist of attacker commands (MITRE ATT&CK)
 5. Splunk: export flows and Tetragon execs, `generate_splunk_detection` (SPL for the "N of M commands" threshold
    and network anomalies), investigation tools that pivot pod → flows → process tree

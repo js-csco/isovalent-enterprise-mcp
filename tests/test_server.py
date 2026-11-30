@@ -36,6 +36,8 @@ def test_tools_are_listed_read_only():
         "check_flow_sources",
         "check_permissions",
         "get_observability_config",
+        "analyze_segmentation",
+        "generate_cilium_policy",
     }
     for t in tools.values():
         assert t.annotations.read_only_hint is True

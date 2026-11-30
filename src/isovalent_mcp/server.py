@@ -23,6 +23,7 @@ from .k8s import Cluster, ClusterError, KubeCluster
 from .tools import flows as fl
 from .tools import inventory as inv
 from .tools import obsconfig
+from .tools import segmentation as seg
 
 log = logging.getLogger("isovalent_mcp")
 
@@ -33,7 +34,9 @@ Start with get_platform_status to see which components are installed and healthy
 Cilium network policies and Tetragon tracing policies.
 get_communication_summary shows who talks to whom (from Hubble Timescape history or live
 Hubble Relay flows), aggregated per workload pair, port and verdict. If it fails, run
-check_flow_sources. All current tools are read-only.
+check_flow_sources. analyze_segmentation classifies workloads into tiers and lists risks;
+generate_cilium_policy drafts least-privilege policies as YAML. All current tools are
+read-only: nothing is ever applied to the cluster.
 """
 
 READ_ONLY = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
@@ -412,6 +415,84 @@ def get_observability_config() -> dict:
     whether policy audit mode is on. Use it to explain why Timescape holds fewer flows than
     Relay, or before proposing policies. Credentials are redacted."""
     return obsconfig.observability_config(get_cluster())
+
+
+def _segmentation_inputs(namespace: str, since_minutes: int, source: str) -> tuple[list, dict, list, dict]:
+    """Edges (from one or both flow sources), all workloads, existing policies, data quality."""
+    cluster = get_cluster()
+    existing = sorted(n["metadata"]["name"] for n in cluster.list_namespaces())
+    if namespace not in existing:
+        raise ValueError(f"Namespace '{namespace}' does not exist. Existing namespaces: {existing}.")
+    until = dt.datetime.now(dt.timezone.utc)
+    since = until - dt.timedelta(minutes=since_minutes)
+    sources = ["timescape", "relay"] if source == "both" else [source]
+    flows: list = []
+    quality: dict[str, Any] = {"window": f"{since.isoformat()} .. {until.isoformat()}", "sources": {}}
+    for name in sources:
+        stats: dict = {}
+        try:
+            got = list(get_flow_source(name).get_flows(
+                since=since, until=until, whitelist=fl.namespace_filters(namespace), blacklist=[],
+                max_flows=settings.max_flows, timeout=settings.flow_query_timeout, stats=stats,
+            ))
+        except FlowSourceError as exc:
+            if source != "both":
+                raise
+            quality["sources"][name] = {"error": str(exc)}
+            continue
+        flows.extend(got)
+        quality["sources"][name] = {"flows": len(got), "truncated_by": stats.get("stopped_by")}
+    edges = fl.summarize(flows, top=100_000)["edges"]
+    quality["edges"] = len(edges)
+    workloads = seg.workloads_from_k8s(cluster.list_workloads(), cluster.list_services())
+    policies = [p["metadata"]["name"] for p in (cluster.list_crd("CiliumNetworkPolicy", namespace) or [])]
+    policies += [p["metadata"]["name"] for p in cluster.list_network_policies(namespace)]
+    return edges, workloads, policies, quality
+
+
+_SEG_SOURCE = Annotated[
+    Literal["both", "timescape", "relay"],
+    Field(description="Flow source. 'both' (default) merges Timescape history and Relay's recent "
+          "buffer, because each may miss edges the other has."),
+]
+_SEG_WINDOW = Annotated[
+    int, Field(ge=5, le=30 * 24 * 60, description="Observation window in minutes (default 1440 = 24h). "
+               "Longer windows catch rare traffic such as nightly jobs.")
+]
+
+
+@mcp.tool(annotations=READ_ONLY)
+@cluster_tool
+def analyze_segmentation(
+    namespace: Annotated[str, Field(description="Namespace to analyze.")],
+    since_minutes: _SEG_WINDOW = 1440,
+    source: _SEG_SOURCE = "both",
+) -> dict:
+    """Microsegmentation analysis (a simulation; nothing is changed) for one namespace:
+    classifies each workload as frontend / backend / database / messaging / telemetry /
+    client / idle from observed flows, ports, images and Services (with evidence), groups
+    them into tiers, lists risks (no policy, database reachable from other namespaces or the
+    internet, frontend talking directly to a database, databases with internet egress,
+    existing drops, idle workloads) and best practices. Follow up with generate_cilium_policy."""
+    edges, workloads, policies, quality = _segmentation_inputs(namespace, since_minutes, source)
+    return {**seg.analyze(namespace, edges, workloads, policies), "data_quality": quality}
+
+
+@mcp.tool(annotations=READ_ONLY)
+@cluster_tool
+def generate_cilium_policy(
+    namespace: Annotated[str, Field(description="Namespace to generate policies for.")],
+    since_minutes: _SEG_WINDOW = 1440,
+    source: _SEG_SOURCE = "both",
+) -> dict:
+    """Generate least-privilege CiliumNetworkPolicies (one per workload) from observed traffic:
+    label-based fromEndpoints/toEndpoints, toFQDNs for internet destinations, DNS via
+    Cilium's DNS proxy, everything else denied. Returns YAML for review plus warnings and a
+    rollout plan; it does NOT apply anything."""
+    edges, workloads, _, quality = _segmentation_inputs(namespace, since_minutes, source)
+    until = dt.datetime.now(dt.timezone.utc)
+    window = f"(last {since_minutes} min until {until:%Y-%m-%d %H:%M} UTC, source {source})"
+    return {**seg.generate(namespace, edges, workloads, window=window), "data_quality": quality}
 
 
 @mcp.custom_route("/healthz", methods=["GET"])
